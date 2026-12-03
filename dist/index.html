@@ -12,6 +12,8 @@
   <script defer src="data/places.js"></script>
   <script defer src="data/context.js"></script>
   <script defer src="data/admin.js"></script>
+  <script defer src="data/census.js"></script>
+  <script defer src="data/scenario.js"></script>
   <script defer src="geo.js"></script>
   <script defer src="admin.js"></script>
   <script defer src="app.js"></script>
@@ -40,6 +42,19 @@
 <main>
   <aside class="sidebar" aria-label="Map explorer">
     <div class="side-heading"><h1>Map explorer</h1><div lang="te" class="subtitle">తెలంగాణ పట పరిశీలన</div></div>
+    <div class="view-mode">
+      <label for="map-mode">Map view</label>
+      <select id="map-mode">
+        <option value="atlas">Boundaries</option>
+        <option value="census">2011 Census</option>
+        <option value="scenario">179-seat concept</option>
+      </select>
+      <div id="census-controls" hidden>
+        <label for="census-metric">District measure</label>
+        <select id="census-metric"><option value="population">Population</option><option value="density">Population density</option><option value="literacy">Literacy rate</option><option value="urban">Urban share</option></select>
+      </div>
+      <div id="scenario-controls" hidden><p class="coverage">Conceptual boundaries. Population estimates use the 2011 grid.</p><button id="seat-list-open" class="source-button">Browse all 179 seats</button></div>
+    </div>
     <div class="search-box">
       <label class="search-field"><svg><use href="#i-search"/></svg><input id="search" type="search" autocomplete="off" placeholder="Search places or boundaries" aria-label="Search places or boundaries in English or Telugu"><kbd>/</kbd></label>
       <div id="results" hidden></div>
@@ -56,7 +71,7 @@
   </aside>
   <section class="map" id="map" aria-label="Telangana interactive map">
     <div class="map-view" id="view" tabindex="0" aria-label="Map. Use arrow keys to pan, plus and minus to zoom, and Home for the state view.">
-      <svg id="art" aria-hidden="true"><g id="geo"><g id="land"></g><g id="water"></g><g id="seats"></g><g id="villages"></g><g id="mandals"></g><g id="edges"></g><g id="highlight"></g></g></svg>
+      <svg id="art" aria-hidden="true"><g id="geo"><g id="land"></g><g id="water"></g><g id="proposals"></g><g id="seats"></g><g id="villages"></g><g id="mandals"></g><g id="edges"></g><g id="highlight"></g></g></svg>
       <div id="labels" aria-hidden="true"></div>
     </div>
     <div class="crumb"><svg><use href="#i-globe"/></svg>India<span>/</span><b>Telangana</b></div>
@@ -65,9 +80,13 @@
     <div class="map-tools"><div class="zoom"><button id="zoom-in" aria-label="Zoom in" title="Zoom in"><svg><use href="#i-plus"/></svg></button><button id="zoom-out" aria-label="Zoom out" title="Zoom out"><svg><use href="#i-minus"/></svg></button></div><button id="fit" aria-label="Fit Telangana to map" title="State view"><svg><use href="#i-fit"/></svg></button></div>
     <div class="legend"><b>Map key</b><span id="key-dist"><i class="line-dist"></i>District</span><span id="key-ac" hidden><i class="line-ac"></i>Assembly</span><span id="key-mandal" hidden><i class="line-mandal"></i>Mandal</span><span id="key-village" hidden><i class="line-village"></i>Village</span><span><i class="point-key"></i>Place</span></div>
     <div class="scale"><span id="scale-text"></span><i id="scale-bar"></i></div>
-    <div id="map-status" role="status"></div>
+    <div id="thematic-key" hidden></div><div id="map-status" role="status"></div>
   </section>
 </main>
-<dialog id="sources"><div class="modal-head"><h2>Map sources</h2><button id="sources-close" aria-label="Close map sources"><svg><use href="#i-close"/></svg></button></div><div id="source-body"><p><strong>33 district boundaries</strong><br>Survey of India geometry, processed by Vivek Gupta. English and Telugu names are paired throughout the atlas.</p><p><strong>119 Assembly constituencies</strong><br>Community geometry from India Electoral Boundaries contributors (Whistling Citizen), adapted under CC BY-SA 4.0. Seat numbers follow the Election Commission’s 2023 Telangana list. Some lines are approximate, especially around Hanumakonda.</p><p><strong>Mandals and revenue villages</strong><br>Search uses the September 2026 Local Government Directory snapshot. Boundary coverage and Telugu name provenance are shown in the atlas. <a href="sources-admin.html">Administrative layer sources</a></p><p><strong>Places and waterways</strong><br>The 70 place markers use specific reference points. A city can span several seats. Rivers, the reservoir and neighboring state lines come from Natural Earth.</p><p><a href="sources.html" target="_blank" rel="noopener">Full credits and geographic sources</a> · <a href="https://ceotelangana.nic.in/" target="_blank" rel="noopener">Chief Electoral Officer, Telangana</a></p></div></dialog>
+<dialog id="sources"><div class="modal-head"><h2>Map sources</h2><button id="sources-close" aria-label="Close map sources"><svg><use href="#i-close"/></svg></button></div><div id="source-body"><p><strong>33 district boundaries</strong><br>Survey of India geometry, processed by Vivek Gupta. English and Telugu names are paired throughout the atlas.</p><p><strong>119 Assembly constituencies</strong><br>Community geometry from India Electoral Boundaries contributors (Whistling Citizen), adapted under CC BY-SA 4.0. Seat numbers follow the Election Commission’s 2023 Telangana list. Some lines are approximate, especially around Hanumakonda.</p><p><strong>Mandals and revenue villages</strong><br>Search uses the September 2026 Local Government Directory snapshot. Boundary coverage and Telugu name provenance are shown in the atlas. <a href="sources-admin.html">Administrative layer sources</a></p><p><strong>Census and the 179-seat scenario</strong><br>Published district figures and separately modeled constituency estimates. <a href="sources-census.html">Census sources and scenario method</a></p><p><strong>Places and waterways</strong><br>The 70 place markers use specific reference points. A city can span several seats. Rivers, the reservoir and neighboring state lines come from Natural Earth.</p><p><a href="sources.html" target="_blank" rel="noopener">Full credits and geographic sources</a> · <a href="https://ceotelangana.nic.in/" target="_blank" rel="noopener">Chief Electoral Officer, Telangana</a></p></div></dialog>
+<dialog id="seat-list"><div class="modal-head"><h2>179-seat reference</h2><button id="seat-list-close" aria-label="Close seat reference"><svg><use href="#i-close"/></svg></button></div>
+<p>Conceptual seats based on modeled 2011 population.</p>
+<label for="seat-filter">Find a number or district</label><input id="seat-filter" type="search" autocomplete="off" placeholder="001 or Hyderabad">
+<div id="seat-rows"></div></dialog>
 <noscript>Enable JavaScript to explore the interactive map.</noscript>
 </body></html>

@@ -4,20 +4,42 @@
   const ns = "http://www.w3.org/2000/svg";
   const icon = name => '<svg aria-hidden="true"><use href="#i-'+name+'"/></svg>';
   const G = globalThis.AtlasGeo;
-  if (!G || !globalThis.TG_DISTRICTS || !globalThis.TG_ASSEMBLY || !globalThis.TG_PLACES || !globalThis.AtlasAdmin) {
+  if (!G || !globalThis.TG_DISTRICTS || !globalThis.TG_ASSEMBLY || !globalThis.TG_PLACES || !globalThis.AtlasAdmin || !globalThis.TG_CENSUS || !globalThis.TG_SCENARIO) {
     $("map-status").textContent = "Map data could not load. Reload to try again.";
     return;
   }
   const districts = G.makeAreas(TG_DISTRICTS,"District");
   const assembly = G.makeAreas(TG_ASSEMBLY,"Assembly");
+  const proposals = G.makeAreas(TG_SCENARIO,"Proposal");
+  const mode = $("map-mode"), metric = $("census-metric");
+  const inNumber = value=>value.toLocaleString("en-IN");
+  const seatNumber = item=>String(item.id).padStart(3,"0");
+  const radians=Math.PI/180;
+  const ringArea = ring => Math.abs(ring.slice(1).reduce((sum,[lon,lat],i)=>{
+    const [prevLon,prevLat]=ring[i];
+    return sum+(lon-prevLon)*radians*(Math.sin(lat*radians)+Math.sin(prevLat*radians));
+  },0))*6371**2/2;
+  const censusStats = new Map(districts.map(item=>{
+    const polygons=item.geometry.type==="Polygon"?[item.geometry.coordinates]:item.geometry.coordinates;
+    const area=polygons.reduce((sum,[outer,...holes])=>sum+ringArea(outer)-holes.reduce((n,h)=>n+ringArea(h),0),0);
+    const stats=TG_CENSUS[item.en];
+    return [item.en,{...stats,density:stats.population/area}];
+  }));
+  const censusPalette = ["#e5edf5","#b6d3e9","#7eafd3","#528bbb","#316392","#214765"];
+  const censusMeasures = {
+    population:{title:"2011 population",thresholds:[500000,800000,1100000,1600000,2500000],value:d=>d.population,format:inNumber},
+    density:{title:"2011 residents per km² (mapped area)",thresholds:[140,220,320,500,1000],value:d=>d.density,format:x=>inNumber(Math.round(x))},
+    literacy:{title:"2011 literacy rate",thresholds:[55,60,65,70,80],value:d=>d.literacy,format:x=>x.toFixed(1)+"%"},
+    urban:{title:"2011 urban population share",thresholds:[10,20,30,45,65],value:d=>100*d.urban/d.population,format:x=>x.toFixed(1)+"%"}
+  };
   const places = TG_PLACES.map(p=>({...p,coord:[p.lon,p.lat]}));
   const admin = globalThis.AtlasAdmin;
-  const all = [...places,...districts,...assembly,...admin.mandals.values(),...admin.villages];
+  const all = [...places,...districts,...assembly,...proposals,...admin.mandals.values(),...admin.villages];
   const nameKey = name => (name || "").normalize().toLowerCase();
   const searchIndex = all.map(item=>({
     item, english:nameKey(item.en), telugu:nameKey(item.te),
     context:nameKey([item.mandal?.en,item.district].filter(Boolean).join(" ")),
-    code:String(item.lgd || item.id || "")
+    code:item.kind==="Proposal"?"p"+seatNumber(item):String(item.lgd || item.id || "")
   }));
   const mandalOn = $("mandal"), villageOn = $("village");
   const adminStyles = {
@@ -72,6 +94,10 @@
   assembly.forEach(item=>{
     const p=pathNode("seats",item.geometry,{fill:"#dfd3e2","fill-opacity":0,stroke:"#785c80","stroke-width":1,"stroke-dasharray":"3 2"});
     nodes.set(item,{p,quality:0});
+  });
+  proposals.forEach(item=>{
+    const shades=["#dcd0e4","#d4e3bc","#f0d8b3","#c4dce4","#edd4d0","#d7e1d6","#eee4ba"];
+    pathNode("proposals",item.geometry,{fill:shades[item.index%shades.length],stroke:"#655569","stroke-width":.95},0);
   });
   function screen(coord) {
     const [x,y]=G.project(coord),s=base*zoom;
@@ -154,7 +180,7 @@
     $("zoom-out").disabled=zoom<=.72;
     $("zoom-in").disabled=zoom>=128;
   }
-  const names = item=>item.kind==="Assembly"?String(item.id).padStart(3,"0")+" · "+item.en:item.en;
+  const names = item=>["Assembly","Proposal"].includes(item.kind)?seatNumber(item)+" · "+item.en:item.en;
   function labelContent(parent,en,te){
     parent.append(document.createTextNode(en));
     if (!te) return;
@@ -170,8 +196,8 @@
   function renderLabels(){
     const occupied=[],frag=document.createDocumentFragment(),usedNames=new Set();
     labelHits=[];
-    function put(item,className,size,point=false){
-      const [x,y]=screen(item.coord),en=names(item),w=labelDimensions(en,item.te,size);
+    function put(item,className,size,point=false,numberOnly=false){
+      const [x,y]=screen(item.coord),en=numberOnly?seatNumber(item):names(item),te=numberOnly?"":item.te,w=labelDimensions(en,te,size);
       const top=point?y-5:y-size*1.25;
       const r=[x-w/2,top,x+w/2,top+size*2.4+5];
       if(r[0]<2||r[2]>width-2||r[1]<2||r[3]>height-2) return;
@@ -179,10 +205,14 @@
       if(usedNames.has(en.toLowerCase()) && !point)return;
       occupied.push(r);usedNames.add(en.toLowerCase());
       const el=document.createElement("div");el.className=className;
-      el.style.left=x+"px";el.style.top=y+"px";labelContent(el,en,item.te);frag.append(el);
+      el.style.left=x+"px";el.style.top=y+"px";labelContent(el,en,te);frag.append(el);
       if(item.kind)labelHits.push({r,item});
     }
     if(selection?.item && selection.coord && !selection.item.geometry)put(selection.item,"map-label point selected",14,true);
+    if (mode.value==="scenario") {
+      if (selection?.item?.kind==="Proposal") put(selection.item,"map-label proposal",12,false,true);
+      for (const item of proposals) if (item!==selection?.item) put(item,"map-label proposal",11,false,true);
+    }
     const pointLabels=places.filter(p=>p!==selection?.item && (p.rank===1||zoom>=[0,0,1.65,3,6][p.rank]));
     const capitals=pointLabels.filter(p=>p.en==="Hyderabad");
     for(const p of capitals)put(p,"map-label point capital",17,true);
@@ -195,24 +225,51 @@
       for(const a of assembly) put(a,"map-label area seat",12);
     }
     for(const p of pointLabels.filter(p=>p.en!=="Hyderabad"))put(p,"map-label point",13,true);
-    if(districtOn.checked)for(const d of districts)put(d,"map-label area",12);
+    if(districtOn.checked && mode.value!=="scenario")for(const d of districts)put(d,"map-label area",12);
     if(assemblyOn.checked && zoom<1.6)for(const a of assembly)put(a,"map-label area seat",12);
     for(const s of neighbors)put(s,"state-label",15);
     $("labels").replaceChildren(frag);
   }
   function applyLayers(){
+    const thematic = mode.value==="census";
+    const scenario = mode.value==="scenario";
+    const measures = censusMeasures[metric.value];
+    $("proposals").style.display=scenario?"":"none";
+    $("census-controls").hidden=!thematic;
+    $("scenario-controls").hidden=!scenario;
+    const themeKey=$("thematic-key");
+    themeKey.hidden=!thematic && !scenario;
+    themeKey.replaceChildren();
+    if (scenario) themeKey.textContent="Conceptual seats · WorldPop grid estimates · 2011";
+    if (thematic) {
+      const title=document.createElement("strong");title.textContent=measures.title;
+      const scale=document.createElement("div");scale.className="theme-swatches";
+      for (const [i,color] of censusPalette.entries()) {
+        const block=document.createElement("i");block.style.background=color;
+        const floor=measures.thresholds[i-1],cap=measures.thresholds[i];
+        block.title=floor===undefined?"Below "+measures.format(cap):cap===undefined?measures.format(floor)+" or more":measures.format(floor)+" to below "+measures.format(cap);
+        scale.append(block);
+      }
+      const range=document.createElement("div");range.className="theme-range";
+      for (const edge of ["< "+measures.format(measures.thresholds[0]),"≥ "+measures.format(measures.thresholds.at(-1))]) {
+        const span=document.createElement("span");span.textContent=edge;range.append(span);
+      }
+      themeKey.append(title,scale,range);
+    }
     $("seats").style.display=assemblyOn.checked?"":"none";
     $("edges").style.display=districtOn.checked?"":"none";
     for(const d of districts){
       const node=nodes.get(d).p;
-      node.setAttribute("fill",districtOn.checked?palette[colors[d.index]]:"#e1e6d5");
+      const census=censusStats.get(d.en);
+      const classIndex=thematic && census?measures.thresholds.filter(n=>measures.value(census)>=n).length:0;
+      node.setAttribute("fill",thematic?censusPalette[classIndex]:districtOn.checked?palette[colors[d.index]]:"#e1e6d5");
       node.setAttribute("stroke",districtOn.checked?"#819078":"none");
     }
     for(const a of assembly){
       const p=nodes.get(a).p;
       p.setAttribute("fill",palette[(a.id*3)%palette.length]);
-      p.setAttribute("fill-opacity",districtOn.checked?0:.75);
-      p.setAttribute("stroke-dasharray",districtOn.checked?"3 2":"none");
+      p.setAttribute("fill-opacity",districtOn.checked||thematic||scenario?0:.75);
+      p.setAttribute("stroke-dasharray",districtOn.checked||thematic||scenario?"3 2":"none");
     }
     $("key-dist").hidden=!districtOn.checked;$("key-ac").hidden=!assemblyOn.checked;
     $("key-mandal").hidden=!mandalOn.checked;$("key-village").hidden=!villageOn.checked;
@@ -225,6 +282,39 @@
     else line.append(missing);
     return line;
   }
+  function detailValue(card,label,value) {
+    const el=document.createElement("div");el.className="detail-row";
+    const title=document.createElement("span");title.textContent=label;
+    el.append(title,value);card.append(el);
+  }
+  function censusDetail(card,item) {
+    const census=censusStats.get(item.en);
+    if (!census) return;
+    detailValue(card,"2011 population",inNumber(census.population));
+    detailValue(card,"Rural and urban",inNumber(census.rural)+" rural · "+inNumber(census.urban)+" urban");
+    detailValue(card,"Density across mapped area",inNumber(Math.round(census.density))+" / km²");
+    detailValue(card,"Literacy rate",census.literacy.toFixed(2)+"%");
+  }
+  function proposalDetail(card,item) {
+    const target=TG_SCENARIO.target, delta=100*(item.population/target-1);
+    detailValue(card,"Districts in model",item.district);
+    detailValue(card,"Estimated 2011 population",inNumber(item.population));
+    detailValue(card,"Deviation from "+inNumber(Math.round(target)),(delta>0?"+":"")+delta.toFixed(1)+"%");
+    const disclosure=document.createElement("details");disclosure.className="detail-villages";
+    const summary=document.createElement("summary");summary.textContent="Villages by mapped reference point";
+    disclosure.append(summary);card.append(disclosure);
+    disclosure.addEventListener("toggle",()=>{
+      if (!disclosure.open) return;
+      const villages=[...admin.query(item.bounds,"Village")].filter(v=>G.contains(item,admin.anchor(v)));
+      const note=document.createElement("p");
+      note.textContent=villages.length+" matched villages. Assignment uses a point inside each village. A seat line can cross a village.";
+      const list=document.createElement("ul");
+      for (const v of villages) {
+        const li=document.createElement("li");labelContent(li,v.en,v.te);list.append(li);
+      }
+      disclosure.append(note,list);
+    },{once:true});
+  }
   function closeDetail(){
     selection=null;$("detail").hidden=true;$("highlight").replaceChildren();
     document.querySelectorAll(".place-btn.active").forEach(el=>el.classList.remove("active"));schedule();
@@ -233,6 +323,10 @@
     closeDetail();
     selection={item,coord};
     const adminLayer=item && adminStyles[item.kind];
+    if (item?.kind==="Proposal" && mode.value!=="scenario") {
+      mode.value="scenario";
+      applyLayers();
+    }
     if (adminLayer && item.geometry) {
       adminLayer.input.checked=true;
       applyLayers();
@@ -252,10 +346,12 @@
     if (focus && window.matchMedia("(max-width:640px)").matches) $("map").scrollIntoView({block:"start"});
     const card=$("detail");card.replaceChildren();
     const close=document.createElement("button");close.type="button";close.className="detail-close";close.setAttribute("aria-label","Close selection");close.innerHTML=icon("close");close.onclick=closeDetail;
-    const type=document.createElement("div");type.className="detail-kind";type.textContent=item?.kind==="Assembly"?"Assembly constituency":item?.kind||"Map point";
+    const type=document.createElement("div");type.className="detail-kind";type.textContent=item?.kind==="Proposal"?"Conceptual seat":item?.kind==="Assembly"?"Assembly constituency":item?.kind||"Map point";
     const name=document.createElement("div");name.className="detail-name";name.textContent=item?names(item):coord[1].toFixed(4)+"° N, "+coord[0].toFixed(4)+"° E";
     card.append(close,type,name);
     if(item?.te){const tel=document.createElement("div");tel.lang="te";tel.className="detail-te";tel.textContent=item.te;card.append(tel);}
+    if (item?.kind==="District") censusDetail(card,item);
+    if (item?.kind==="Proposal") proposalDetail(card,item);
     if (adminLayer) {
       const line=(label,value)=>{
         const el=document.createElement("div");el.className="detail-row";
@@ -278,6 +374,11 @@
         return anchor && distance(anchor.coord,coord)<.0005;
       });
       card.append(row("District",district));
+      if (mode.value==="scenario") {
+        const proposal=proposals.find(item=>G.contains(item,coord));
+        card.append(row("Conceptual seat",proposal,"Outside modeled grid"));
+      }
+      if (mode.value==="census" && district) censusDetail(card,district);
       if (mandalOn.checked) {
         const matches=admin.at(coord,"Mandal");
         card.append(row("Mandal",matches.length===1?matches[0]:null,matches.length?"Overlapping source boundaries":"Boundary unavailable here"));
@@ -313,7 +414,7 @@
     for (const entry of searchIndex) {
       const {item,english,telugu,context,code}=entry;
       let score;
-      if (english===q || telugu===q || (code && /^\d+$/.test(q) && Number(q)===Number(code))) score=0;
+      if (english===q || telugu===q || (code===q || (code && /^\d+$/.test(q) && Number(q)===Number(code)))) score=0;
       else if (english.startsWith(q) || telugu.startsWith(q)) score=1;
       else if (english.includes(q) || telugu.includes(q)) score=2;
       else if (tokens.length>1 && tokens.some(token=>english.includes(token)||telugu.includes(token))
@@ -356,6 +457,11 @@
     const hit=labelHits.find(({r})=>x>=r[0]&&x<=r[2]&&y>=r[1]&&y<=r[3]);
     if(hit){showSelection(hit.item,hit.item.coord);return;}
     const coord=G.unproject(world(x,y));
+    if (mode.value==="scenario" || mode.value==="census") {
+      const themeAreas=mode.value==="scenario"?proposals:districts;
+      const selected=themeAreas.find(item=>G.contains(item,coord));
+      if (selected) {showSelection(selected,coord);return;}
+    }
     for (const kind of ["Village","Mandal"]) {
       const style=adminStyles[kind];
       if (!style.input.checked || zoom<style.minZoom) continue;
@@ -414,6 +520,27 @@
   $("village-count").textContent=admin.villages.length.toLocaleString("en-IN");
   $("coverage").textContent="Boundaries for "+mappedMandals.toLocaleString("en-IN")+" mandals and "
     +mappedVillages.toLocaleString("en-IN")+" villages. Search includes all directory records.";
+  mode.onchange=()=>{closeDetail();applyLayers();};
+  metric.onchange=applyLayers;
+  const seatDialog=$("seat-list"), seatFilter=$("seat-filter");
+  function renderSeatList() {
+    const q=nameKey(seatFilter.value.trim());
+    const rows=$("seat-rows");rows.replaceChildren();
+    for (const item of proposals) {
+      const number=seatNumber(item);
+      if (q && ![number,String(item.id),item.en,item.te,item.district].some(value=>nameKey(value).includes(q))) continue;
+      const button=document.createElement("button");button.className="seat-ref-row";
+      const code=document.createElement("strong");code.textContent=number;
+      const label=document.createElement("span");labelContent(label,item.en,item.te);
+      const pop=document.createElement("strong");pop.textContent=inNumber(item.population);
+      button.append(code,label,pop);rows.append(button);
+      button.onclick=()=>{seatDialog.close();showSelection(item,item.coord,true);};
+    }
+    if (!rows.firstChild) rows.textContent="No matching seats.";
+  }
+  seatFilter.oninput=renderSeatList;
+  $("seat-list-open").onclick=()=>{seatFilter.value="";renderSeatList();seatDialog.showModal();};
+  $("seat-list-close").onclick=()=>seatDialog.close();
   $("sources-open").onclick=()=>$("sources").showModal();$("sources-close").onclick=()=>$("sources").close();
   $("sources").onclick=e=>{if(e.target===$("sources"))$("sources").close();};
   resize();fit();applyLayers();new ResizeObserver(resize).observe(view);

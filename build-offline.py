@@ -14,7 +14,7 @@ def read(name):
 
 def content(name):
     text = read(name)
-    if name == "sources-admin.html":
+    if name in ("sources-admin.html", "sources-census.html"):
         return re.search(r"<body>.*?</a>(.*?)</body>", text, re.S)[1]
     return re.search(r"<h1>Map data and credits</h1>(.*?)</html>", text, re.S)[1].replace(
         '<p><a href="sources-admin.html">Mandal and village data</a></p>', "")
@@ -30,8 +30,9 @@ def collect(match):
     return ""
 page = re.sub(r'<script defer src="([^"]+)"></script>', collect, page)
 page = page.replace(' <a href="sources-admin.html">Administrative layer sources</a>', "")
+page = page.replace(' <a href="sources-census.html">Census sources and scenario method</a>', "")
 page = page.replace('<a href="sources.html" target="_blank" rel="noopener">Full credits and geographic sources</a> · ', '')
-credits = '<details><summary>Full credits and geographic sources</summary>' + content("sources-admin.html") + content("sources.html") + "</details>"
+credits = '<details><summary>Full credits and geographic sources</summary>' + content("sources-census.html") + content("sources-admin.html") + content("sources.html") + "</details>"
 page = page.replace('</p></div></dialog>', '</p>'+credits+'</div></dialog>')
 page = page.replace("</body>", "\n".join(scripts) + "</body>")
 args.output.write_text(page, encoding="utf-8")
