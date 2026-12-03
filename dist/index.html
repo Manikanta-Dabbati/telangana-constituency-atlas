@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#263d76">
+  <title>Telangana Atlas · తెలంగాణ అట్లాస్</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="data/districts.js"></script>
+  <script defer src="data/assembly.js"></script>
+  <script defer src="data/places.js"></script>
+  <script defer src="data/context.js"></script>
+  <script defer src="geo.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+<svg class="symbol-store" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><defs>
+<symbol id="i-atlas" viewBox="0 0 32 32"><path d="m3 10 9-5 8 3 9-4v18l-9 5-8-3-9 5zM12 5v19M20 8v19"/><path d="m5 16 4-2m6 0 2 1m6-1 3-2"/></symbol>
+<symbol id="i-book" viewBox="0 0 24 24"><path d="M3 5c4-1 6-1 9 1 3-2 5-2 9-1v14c-4-1-6-1-9 1-3-2-5-2-9-1zM12 6v14"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></symbol>
+<symbol id="i-layers" viewBox="0 0 24 24"><path d="m2 8 10-5 10 5-10 5zM3 12l9 5 9-5M3 16l9 5 9-5"/></symbol>
+<symbol id="i-pin" viewBox="0 0 24 24"><path d="M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 1 1 14 0Z"/><circle cx="12" cy="10" r="2"/></symbol>
+<symbol id="i-city" viewBox="0 0 24 24"><path d="M2 21h20M4 20V9h5v11m0-1V4h7v16m0-9h4v9M12 8h1m-1 4h1m-1 4h1"/></symbol>
+<symbol id="i-fort" viewBox="0 0 24 24"><path d="M3 21V7h3v3h3V7h6v3h3V7h3v14zM10 21v-4a2 2 0 0 1 4 0v4M5 14h1m12 0h1"/></symbol>
+<symbol id="i-landmark" viewBox="0 0 24 24"><path d="M2 21h20M4 20V9m16 11V9M3 9h3L4.5 5zm15 0h3l-1.5-4zM7 20v-7l5-4 5 4v7m-7 0v-3a2 2 0 0 1 4 0v3M10 8l2-4 2 4"/></symbol>
+<symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+<symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+<symbol id="i-fit" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+<symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></symbol>
+</defs></svg>
+<header>
+  <div class="brand"><span class="brand-mark"><svg><use href="#i-atlas"/></svg></span><div><strong>Telangana Atlas</strong><span lang="te">తెలంగాణ అట్లాస్</span></div></div>
+  <button id="sources-open" class="source-button"><svg><use href="#i-book"/></svg> Map sources</button>
+</header>
+<main>
+  <aside class="sidebar" aria-label="Map explorer">
+    <div class="side-heading"><h1>Map explorer</h1><div lang="te" class="subtitle">తెలంగాణ పట పరిశీలన</div></div>
+    <div class="search-box">
+      <label class="search-field"><svg><use href="#i-search"/></svg><input id="search" type="search" autocomplete="off" placeholder="Search places or boundaries" aria-label="Search places or boundaries in English or Telugu"><kbd>/</kbd></label>
+      <div id="results" hidden></div>
+    </div>
+    <section class="layers"><h2><svg><use href="#i-layers"/></svg>Boundary layers</h2>
+      <label class="layer-row"><span class="swatch district"></span><span class="layer-name">Districts <small lang="te">జిల్లాలు</small></span><span id="district-count" class="count"></span><input id="district" type="checkbox" checked><span class="switch"></span></label>
+      <label class="layer-row"><span class="swatch assembly"></span><span class="layer-name">MLA constituencies <small lang="te">శాసనసభ నియోజకవర్గాలు</small></span><span id="assembly-count" class="count"></span><input id="assembly" type="checkbox"><span class="switch"></span></label>
+    </section>
+    <section class="popular"><h2><svg><use href="#i-pin"/></svg>Popular places</h2><div id="popular"></div></section>
+    <div class="side-foot"><svg><use href="#i-globe"/></svg>English <span>·</span> <span lang="te">తెలుగు</span></div>
+  </aside>
+  <section class="map" id="map" aria-label="Telangana interactive map">
+    <div class="map-view" id="view" tabindex="0" aria-label="Map. Use arrow keys to pan, plus and minus to zoom, and Home for the state view.">
+      <svg id="art" aria-hidden="true"><g id="geo"><g id="land"></g><g id="water"></g><g id="seats"></g><g id="edges"></g><g id="highlight"></g></g></svg>
+      <div id="labels" aria-hidden="true"></div>
+    </div>
+    <div class="crumb"><svg><use href="#i-globe"/></svg>India<span>/</span><b>Telangana</b></div>
+    <div class="north" aria-label="North is up"><b>N</b><svg viewBox="0 0 32 38"><path fill="#354441" d="M16 2 25 31 16 25z"/><path fill="#fafbf4" stroke="#354441" stroke-width="1.3" d="M16 2 7 31l9-6z"/></svg></div>
+    <div id="detail" hidden aria-live="polite"></div>
+    <div class="map-tools"><div class="zoom"><button id="zoom-in" aria-label="Zoom in" title="Zoom in"><svg><use href="#i-plus"/></svg></button><button id="zoom-out" aria-label="Zoom out" title="Zoom out"><svg><use href="#i-minus"/></svg></button></div><button id="fit" aria-label="Fit Telangana to map" title="State view"><svg><use href="#i-fit"/></svg></button></div>
+    <div class="legend"><b>Map key</b><span id="key-dist"><i class="line-dist"></i>District</span><span id="key-ac" hidden><i class="line-ac"></i>Assembly</span><span><i class="point-key"></i>Place</span></div>
+    <div class="scale"><span id="scale-text"></span><i id="scale-bar"></i></div>
+    <div id="map-status" role="status"></div>
+  </section>
+</main>
+<dialog id="sources"><div class="modal-head"><h2>Map sources</h2><button id="sources-close" aria-label="Close map sources"><svg><use href="#i-close"/></svg></button></div><div id="source-body"><p><strong>33 district boundaries</strong><br>Survey of India geometry, processed by Vivek Gupta. English and Telugu names are paired throughout the atlas.</p><p><strong>119 Assembly constituencies</strong><br>Community geometry from India Electoral Boundaries contributors (Whistling Citizen), adapted under CC BY-SA 4.0. Seat numbers follow the Election Commission’s 2023 Telangana list. Some lines are approximate, especially around Hanumakonda.</p><p><strong>Places and waterways</strong><br>The 70 place markers use specific reference points. A city can span several seats. Rivers, the reservoir and neighboring state lines come from Natural Earth.</p><p><a href="sources.html" target="_blank" rel="noopener">Full credits and geographic sources</a> · <a href="https://ceotelangana.nic.in/" target="_blank" rel="noopener">Chief Electoral Officer, Telangana</a></p></div></dialog>
+<noscript>Enable JavaScript to explore the interactive map.</noscript>
+</body></html>
