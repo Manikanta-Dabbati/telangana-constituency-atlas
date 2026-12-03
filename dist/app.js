@@ -4,14 +4,28 @@
   const ns = "http://www.w3.org/2000/svg";
   const icon = name => '<svg aria-hidden="true"><use href="#i-'+name+'"/></svg>';
   const G = globalThis.AtlasGeo;
-  if (!G || !globalThis.TG_DISTRICTS || !globalThis.TG_ASSEMBLY || !globalThis.TG_PLACES) {
+  if (!G || !globalThis.TG_DISTRICTS || !globalThis.TG_ASSEMBLY || !globalThis.TG_PLACES || !globalThis.AtlasAdmin) {
     $("map-status").textContent = "Map data could not load. Reload to try again.";
     return;
   }
   const districts = G.makeAreas(TG_DISTRICTS,"District");
   const assembly = G.makeAreas(TG_ASSEMBLY,"Assembly");
   const places = TG_PLACES.map(p=>({...p,coord:[p.lon,p.lat]}));
-  const all = [...places,...districts,...assembly];
+  const admin = globalThis.AtlasAdmin;
+  const all = [...places,...districts,...assembly,...admin.mandals.values(),...admin.villages];
+  const nameKey = name => (name || "").normalize().toLowerCase();
+  const searchIndex = all.map(item=>({
+    item, english:nameKey(item.en), telugu:nameKey(item.te),
+    context:nameKey([item.mandal?.en,item.district].filter(Boolean).join(" ")),
+    code:String(item.lgd || item.id || "")
+  }));
+  const mandalOn = $("mandal"), villageOn = $("village");
+  const adminStyles = {
+    Mandal:{group:"mandals",minZoom:2.2,labels:3.3,input:mandalOn,stroke:"#98612f",fill:"#e3bb78"},
+    Village:{group:"villages",minZoom:8,labels:10,input:villageOn,stroke:"#3b746c",fill:"#88bdb0"}
+  };
+  const renderedAdmin = {Mandal:new Map(),Village:new Map()};
+  const adminVisible = {Mandal:[],Village:[]};
   const neighbors = [
     {en:"Maharashtra",te:"మహారాష్ట్ర",coord:[77.9,19.58]},
     {en:"Karnataka",te:"కర్ణాటక",coord:[76.85,17.25]},
@@ -102,11 +116,34 @@
       node.quality=quality;
     }
   }
+  function renderAdmin() {
+    const lo=G.unproject(world(-16,height+16)), hi=G.unproject(world(width+16,-16));
+    const extent=[lo[0],lo[1],hi[0],hi[1]];
+    for (const [kind,style] of Object.entries(adminStyles)) {
+      const target=renderedAdmin[kind];
+      const visible=style.input.checked && zoom>=style.minZoom ? admin.query(extent,kind) : new Set();
+      adminVisible[kind]=visible;
+      for (const [item,node] of target) if (!visible.has(item)) {
+        node.remove();target.delete(item);
+      }
+      for (const item of visible) if (!target.has(item)) {
+        target.set(item,pathNode(style.group,item.geometry,{
+          fill:style.fill,"fill-opacity":.08,stroke:style.stroke,"stroke-opacity":.79,
+          "stroke-width":kind==="Village"?.85:1.25
+        },0));
+      }
+    }
+    $("map-status").textContent=[
+      mandalOn.checked && zoom<adminStyles.Mandal.minZoom ? "Zoom in to see mandal boundaries." : "",
+      villageOn.checked && zoom<adminStyles.Village.minZoom ? "Zoom in to see village boundaries." : ""
+    ].filter(Boolean).pop() || "";
+  }
   function draw() {
     drawId=0;
     const z=base*zoom;
     $("geo").setAttribute("transform","translate("+(width/2-center[0]*z)+" "+(height/2-center[1]*z)+") scale("+z+")");
     updatePaths();
+    renderAdmin();
     renderLabels();
     const kmPerPixel=1.112/z;
     const maxKm=(width<470?52:85)*kmPerPixel;
@@ -120,6 +157,7 @@
   const names = item=>item.kind==="Assembly"?String(item.id).padStart(3,"0")+" · "+item.en:item.en;
   function labelContent(parent,en,te){
     parent.append(document.createTextNode(en));
+    if (!te) return;
     const small=document.createElement("small");small.lang="te";small.textContent=te;parent.append(small);
   }
   const measure=document.createElement("canvas").getContext("2d");
@@ -127,7 +165,7 @@
     measure.font="600 "+size+"px Segoe UI, sans-serif";
     const english=measure.measureText(en).width;
     measure.font="500 "+(size*.82)+"px Nirmala UI, sans-serif";
-    return Math.max(english,measure.measureText(te).width)+10;
+    return Math.max(english,measure.measureText(te || "").width)+10;
   }
   function renderLabels(){
     const occupied=[],frag=document.createDocumentFragment(),usedNames=new Set();
@@ -144,10 +182,15 @@
       el.style.left=x+"px";el.style.top=y+"px";labelContent(el,en,item.te);frag.append(el);
       if(item.kind)labelHits.push({r,item});
     }
-    if(selection?.item && !selection.item.geometry)put(selection.item,"map-label point selected",14,true);
+    if(selection?.item && selection.coord && !selection.item.geometry)put(selection.item,"map-label point selected",14,true);
     const pointLabels=places.filter(p=>p!==selection?.item && (p.rank===1||zoom>=[0,0,1.65,3,6][p.rank]));
     const capitals=pointLabels.filter(p=>p.en==="Hyderabad");
     for(const p of capitals)put(p,"map-label point capital",17,true);
+    for (const kind of ["Village","Mandal"]) if (zoom>=adminStyles[kind].labels) {
+      for (const item of adminVisible[kind]) {
+        if (admin.anchor(item)) put(item,"map-label area "+kind.toLowerCase()+"-label",12);
+      }
+    }
     if(assemblyOn.checked && zoom>=1.6) {
       for(const a of assembly) put(a,"map-label area seat",12);
     }
@@ -172,6 +215,7 @@
       p.setAttribute("stroke-dasharray",districtOn.checked?"3 2":"none");
     }
     $("key-dist").hidden=!districtOn.checked;$("key-ac").hidden=!assemblyOn.checked;
+    $("key-mandal").hidden=!mandalOn.checked;$("key-village").hidden=!villageOn.checked;
     schedule();
   }
   function row(label,item,missing="Outside mapped coverage") {
@@ -188,38 +232,66 @@
   function showSelection(item,coord,focus=false) {
     closeDetail();
     selection={item,coord};
+    const adminLayer=item && adminStyles[item.kind];
+    if (adminLayer && item.geometry) {
+      adminLayer.input.checked=true;
+      applyLayers();
+    }
     if(item?.kind==="District"&&!districtOn.checked){districtOn.checked=true;applyLayers();}
     if(item?.kind==="Assembly"&&!assemblyOn.checked){assemblyOn.checked=true;applyLayers();}
-    if(focus){
+    if(focus && coord){
       center=G.project(coord);
       if(item.geometry){
         const [w,s,e,n]=item.bounds;
         const [l,t]=G.project([w,n]),[r,b]=G.project([e,s]);
         const z=Math.min(width*.74/(r-l),height*.7/(b-t))/base;
-        zoom=Math.max(1,Math.min(128,z));
+        zoom=Math.max(adminLayer?.labels || 1,Math.min(128,z));
         center=[(l+r)/2,(b+t)/2];
       }else zoom=item.kind==="Landmark"||item.kind==="Locality"?24:7;
-      if(window.matchMedia("(max-width:640px)").matches) $("map").scrollIntoView({block:"start"});
     }
+    if (focus && window.matchMedia("(max-width:640px)").matches) $("map").scrollIntoView({block:"start"});
     const card=$("detail");card.replaceChildren();
     const close=document.createElement("button");close.type="button";close.className="detail-close";close.setAttribute("aria-label","Close selection");close.innerHTML=icon("close");close.onclick=closeDetail;
     const type=document.createElement("div");type.className="detail-kind";type.textContent=item?.kind==="Assembly"?"Assembly constituency":item?.kind||"Map point";
     const name=document.createElement("div");name.className="detail-name";name.textContent=item?names(item):coord[1].toFixed(4)+"° N, "+coord[0].toFixed(4)+"° E";
     card.append(close,type,name);
-    if(item){const tel=document.createElement("div");tel.lang="te";tel.className="detail-te";tel.textContent=item.te;card.append(tel);}
-    if(!item?.geometry) {
+    if(item?.te){const tel=document.createElement("div");tel.lang="te";tel.className="detail-te";tel.textContent=item.te;card.append(tel);}
+    if (adminLayer) {
+      const line=(label,value)=>{
+        const el=document.createElement("div");el.className="detail-row";
+        const title=document.createElement("span");title.textContent=label;
+        el.append(title,value);card.append(el);
+      };
+      if (item.mandal) line("Mandal",item.mandal.en);
+      line("District",item.district);
+      line("LGD code",String(item.lgd));
+      const note=document.createElement("div");note.className="detail-note";
+      note.textContent=(item.geometry ? "Matched boundary from the source dataset." : "Boundary unavailable for this LGD record.")
+        + (item.te && !item.officialTelugu ? " Telugu is transliterated." : "");
+      card.append(note);
+    }
+    if(!adminLayer && !item?.geometry) {
       const district = districts.find(d=>G.contains(d,coord));
       const seat = assembly.find(a=>G.contains(a,coord));
       const urbanReview = ["Thousand Pillar Temple","Hanumakonda"].some(name=>{
         const anchor=places.find(p=>p.en===name);
         return anchor && distance(anchor.coord,coord)<.0005;
       });
-      card.append(row("District",district), row("MLA constituency",urbanReview?null:seat,
+      card.append(row("District",district));
+      if (mandalOn.checked) {
+        const matches=admin.at(coord,"Mandal");
+        card.append(row("Mandal",matches.length===1?matches[0]:null,matches.length?"Overlapping source boundaries":"Boundary unavailable here"));
+      }
+      if (villageOn.checked) {
+        const matches=admin.at(coord,"Village");
+        card.append(row("Village",matches.length===1?matches[0]:null,matches.length?"Overlapping source boundaries":"Boundary unavailable here"));
+      }
+      card.append(row("MLA constituency",urbanReview?null:seat,
         urbanReview?"Boundary under review near Hanumakonda":"Outside mapped coverage"));
       const [x,y]=G.project(coord);
       const mark=document.createElementNS(ns,"path");mark.setAttribute("d","M"+x+" "+y+"l0.00001 0");
       mark.setAttribute("stroke","#36578a");mark.setAttribute("stroke-width","9");mark.setAttribute("stroke-linecap","round");$("highlight").append(mark);
-    }else pathNode("highlight",item.geometry,{fill:"#5976a2","fill-opacity":.13,stroke:"#344f7a","stroke-width":2},0);
+    }else if(item?.geometry) pathNode("highlight",item.geometry,{fill:"#5976a2","fill-opacity":.13,stroke:"#344f7a","stroke-width":2},0);
     card.hidden=false;
     document.querySelectorAll(".place-btn").forEach(el=>el.classList.toggle("active",el.dataset.place===item?.en));
     dismissSearch();schedule();
@@ -236,21 +308,31 @@
   function search(){
     const q=input.value.trim().normalize().toLowerCase();
     if(!q){dismissSearch();return;}
-    const hits=all.map(item=>{
-      const en=item.en.toLowerCase(),te=item.te.normalize(),id=item.kind==="Assembly"?String(item.id):"";
-      let score=5;
-      if(en===q||te===q||(id&&Number(q)===item.id))score=0;
-      else if(en.startsWith(q)||te.startsWith(q))score=1;
-      else if(en.includes(q)||te.includes(q))score=2;
-      return {item,score};
-    }).filter(x=>x.score<5).sort((a,b)=>a.score-b.score).slice(0,16);
+    const tokens=q.split(/\s+/);
+    const hits=[];
+    for (const entry of searchIndex) {
+      const {item,english,telugu,context,code}=entry;
+      let score;
+      if (english===q || telugu===q || (code && /^\d+$/.test(q) && Number(q)===Number(code))) score=0;
+      else if (english.startsWith(q) || telugu.startsWith(q)) score=1;
+      else if (english.includes(q) || telugu.includes(q)) score=2;
+      else if (tokens.length>1 && tokens.some(token=>english.includes(token)||telugu.includes(token))
+        && tokens.every(token=>(english+" "+telugu+" "+context).includes(token))) score=3;
+      if (score!==undefined) hits.push({item,score});
+    }
+    hits.sort((a,b)=>a.score-b.score);
     results.replaceChildren();results.hidden=false;
     if(!hits.length){const msg=document.createElement("div");msg.className="empty";msg.textContent="No matching place or boundary.";results.append(msg);}
-    for(const {item} of hits) {
+    for(const {item} of hits.slice(0,25)) {
       const b=document.createElement("button");b.className="result";
       const n=document.createElement("span");n.className="names";labelContent(n,names(item),item.te);
+      if (item.lgd) {
+        const meta=document.createElement("span");meta.className="result-meta";
+        meta.textContent=[item.mandal?.en,item.district].filter(Boolean).join(" · ");
+        n.append(meta);
+      }
       const type=document.createElement("span");type.className="type";type.textContent=item.kind;
-      b.append(n,type);b.onclick=()=>{input.value=item.en;showSelection(item,item.coord,true);};results.append(b);
+      b.append(n,type);b.onclick=()=>{input.value=item.en;showSelection(item,item.lgd?admin.anchor(item):item.coord,true);};results.append(b);
     }
   }
   input.oninput=search;input.onfocus=search;
@@ -273,7 +355,15 @@
   function pick(x,y) {
     const hit=labelHits.find(({r})=>x>=r[0]&&x<=r[2]&&y>=r[1]&&y<=r[3]);
     if(hit){showSelection(hit.item,hit.item.coord);return;}
-    showSelection(null,G.unproject(world(x,y)));
+    const coord=G.unproject(world(x,y));
+    for (const kind of ["Village","Mandal"]) {
+      const style=adminStyles[kind];
+      if (!style.input.checked || zoom<style.minZoom) continue;
+      const matches=admin.at(coord,kind);
+      if (matches.length===1) {showSelection(matches[0],coord);return;}
+      if (matches.length>1) break;
+    }
+    showSelection(null,coord);
   }
   const pointers=new Map();let moved=false,origin=[0,0];
   function midpoint(points){return [(points[0][0]+points[1][0])/2,(points[0][1]+points[1][1])/2];}
@@ -316,8 +406,14 @@
     e.preventDefault();clampCenter();schedule();
   };
   $("zoom-in").onclick=()=>zoomAt(zoom*1.6);$("zoom-out").onclick=()=>zoomAt(zoom/1.6);$("fit").onclick=fit;
-  districtOn.onchange=assemblyOn.onchange=()=>{closeDetail();applyLayers();};
+  districtOn.onchange=assemblyOn.onchange=mandalOn.onchange=villageOn.onchange=()=>{closeDetail();applyLayers();};
   $("district-count").textContent=districts.length;$("assembly-count").textContent=assembly.length;
+  const mappedMandals=Object.keys(TG_ADMIN.mandalShapes).length;
+  const mappedVillages=Object.keys(TG_ADMIN.villageShapes).length;
+  $("mandal-count").textContent=admin.mandals.size.toLocaleString("en-IN");
+  $("village-count").textContent=admin.villages.length.toLocaleString("en-IN");
+  $("coverage").textContent="Boundaries for "+mappedMandals.toLocaleString("en-IN")+" mandals and "
+    +mappedVillages.toLocaleString("en-IN")+" villages. Search includes all directory records.";
   $("sources-open").onclick=()=>$("sources").showModal();$("sources-close").onclick=()=>$("sources").close();
   $("sources").onclick=e=>{if(e.target===$("sources"))$("sources").close();};
   resize();fit();applyLayers();new ResizeObserver(resize).observe(view);

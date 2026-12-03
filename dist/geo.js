@@ -37,9 +37,13 @@ globalThis.AtlasGeo = (() => {
     const mid = [(w+e)/2,(s+n)/2];
     if (contains(item,mid)) return mid;
     let bestWidth = 0, best = null;
-    for (const fraction of [.5,.4,.6,.3,.7,.2,.8]) {
-      const y = s + (n-s)*fraction;
-      for (const poly of polygons(item.geometry)) {
+    for (const poly of polygons(item.geometry)) {
+      let low = Infinity, high = -Infinity;
+      for (const [,y] of poly[0]) {
+        low=Math.min(low,y); high=Math.max(high,y);
+      }
+      for (const fraction of [.5,.4,.6,.3,.7,.2,.8]) {
+        const y = low + (high-low)*fraction;
         const crossings = [];
         for (const ring of poly) for(let i=1;i<ring.length;i++) {
           const [a,b]=ring[i-1],[c,d]=ring[i];
@@ -48,7 +52,8 @@ globalThis.AtlasGeo = (() => {
         crossings.sort((a,b)=>a-b);
         for(let k=0;k+1<crossings.length;k+=2) {
           const width = crossings[k+1]-crossings[k];
-          if(width>bestWidth){bestWidth=width; best=[crossings[k]+width/2,y];}
+          const point = [crossings[k]+width/2,y];
+          if(width>bestWidth && contains(item,point)){bestWidth=width; best=point;}
         }
       }
     }
@@ -75,5 +80,5 @@ globalThis.AtlasGeo = (() => {
       return parts.join("")+(closed?"Z":"");
     }).join("");
   }
-  return {project,unproject,makeAreas,contains,path,bounds};
+  return {project,unproject,makeAreas,contains,path,bounds,interior};
 })();
