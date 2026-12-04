@@ -148,47 +148,6 @@ PC_SEGMENTS = (
     (101,102,103,109,110,111,119), (112,113,114,115,116,117,118)
 )
 
-def connected_segment_groups(area, weights, segments, seat_count):
-    """Partition the seven eligible segments and minimize squared population error."""
-    core_ids, _ = ndimage.label(area, structure=FOUR)
-    main_id = np.bincount(core_ids.ravel())[1:].argmax() + 1
-    main = core_ids == main_id
-    segment_grid, ids = segments
-    bounds = ndimage.find_objects(main.astype(int))[0]
-    masks = [(segment_grid == seat) & area for seat in ids]
-    population = [weights[mask].sum() for mask in masks]
-    full = (1 << len(ids)) - 1
-    target = sum(population) / seat_count
-    choices = {}
-    for subset in range(1,full+1):
-        positions = [i for i in range(len(ids)) if subset & (1<<i)]
-        mask = np.logical_or.reduce([masks[i] for i in positions])
-        if connected(mask[bounds] & main[bounds]):
-            error = (sum(population[i] for i in positions)/target - 1) ** 2
-            choices[subset] = error, mask, tuple(ids[i] for i in positions)
-
-    def search(remaining, count):
-        if count == 1:
-            return (choices[remaining][0], [remaining]) if remaining in choices else None
-        best = None
-        first = remaining & -remaining
-        sub = (remaining-1) & remaining
-        while sub:
-            if sub & first and sub in choices:
-                rest = search(remaining ^ sub,count-1)
-                if rest:
-                    error = choices[sub][0] + rest[0]
-                    if best is None or error < best[0]:
-                        best = error, [sub, *rest[1]]
-            sub = (sub-1) & remaining
-        return best
-
-    partition = search(full,seat_count)
-    if partition is None:
-        raise ValueError(f"No connected grouping of Assembly segments {ids}")
-    ordered = sorted(partition[1],key=lambda subset: np.argwhere(choices[subset][1]).mean(axis=0)[0])
-    return [np.argwhere(choices[s][1]) for s in ordered], [choices[s][2] for s in ordered]
-
 def grid_geometry(cells, shape, longitude, latitude):
     mask = np.zeros(shape,dtype=bool)
     mask[tuple(cells.T)] = True
@@ -211,47 +170,64 @@ def parliament_plan(district, weights, totals, west, north, step, size):
     for i,total in enumerate(totals):
         inside = (district==i) & (parent_grid>=0)
         weights[inside] *= total / weights[inside].sum()
-    raw = np.array([weights[parent_grid==i].sum() for i in range(len(parents))])
-    parent_population = largest_remainders(raw * totals.sum()/raw.sum(), int(totals.sum()))
+    from balance_parliament import balance_seats
+
     target = float(totals.sum()/size)
-    quotas = largest_remainders(parent_population / target,size)
-    assert quotas.min() >= 1 and quotas.sum() == size
+    parents_by_segment = {seat:i for i,group in enumerate(PC_SEGMENTS) for seat in group}
     census_segments = {f["properties"]["id"]:f for f in assembly}
-    proposals = []
-    allocation = []
+    segment_grid = np.zeros(weights.shape,dtype=np.int16)
+    for i,ids in enumerate(PC_SEGMENTS):
+        area = parent_grid==i
+        local = district_grid([census_segments[s] for s in ids],weights.shape,west,north,step)
+        has_segment = area & (local>=0)
+        if set(local[has_segment]) != set(range(len(ids))):
+            raise ValueError(f"Missing Assembly geometry in Lok Sabha seat {i+1}")
+        nearest = ndimage.distance_transform_edt(~has_segment,return_distances=False,return_indices=True)
+        segment_grid[area] = np.take(np.array(ids),local[tuple(nearest)][area])
+    raw = np.bincount(segment_grid.ravel(),weights=weights.ravel(),minlength=120)[1:]
+    population = largest_remainders(raw * totals.sum()/raw.sum(),int(totals.sum()))
+    groups = balance_seats(segment_grid,population,parents_by_segment,size,target)
     longitude = lambda x: round(west+x*step,7)
     latitude = lambda y: round(north-y*step,7)
-    cells_count = 0
-    for i,(parent,seat_count,ids) in enumerate(zip(parents,quotas,PC_SEGMENTS)):
-        attrs = parent["properties"]
-        area = parent_grid==i
-        allocation.append({**attrs,"population":int(parent_population[i]),"seats":int(seat_count)})
-        if seat_count == 1:
-            groups, memberships = [np.argwhere(area)], [ids]
-        else:
-            segment_grid = district_grid([census_segments[s] for s in ids],weights.shape,west,north,step)
-            has_segment = area & (segment_grid>=0)
-            nearest = ndimage.distance_transform_edt(~has_segment,return_distances=False,return_indices=True)
-            assigned = np.take(np.array(ids),segment_grid[tuple(nearest)])
-            groups, memberships = connected_segment_groups(area,weights,(assigned,ids),seat_count)
-        pops = np.array([weights[tuple(group.T)].sum() for group in groups])
-        pops = largest_remainders(pops * parent_population[i]/pops.sum(),parent_population[i])
-        for j,(group,ac_ids,population) in enumerate(zip(groups,memberships,pops),1):
-            cells_count += len(group)
-            suffix = "" if seat_count==1 else " "+str(j)
-            mean = group.mean(axis=0)
-            y,x = group[np.argmin(np.sum((group-mean)**2,axis=1))]
-            props = {
-                "label":[longitude(x+.5),latitude(y+.5)],
-                "id":len(proposals)+1,"en":attrs["en"]+suffix,"te":attrs["te"]+suffix,
-                "parentId":attrs["id"],"parent":attrs["en"],"population":int(population),
-                "segments":[{"id":s,"en":census_segments[s]["properties"]["en"],
-                             "te":census_segments[s]["properties"]["te"]} for s in ac_ids]
-            }
-            geometry = grid_geometry(group,weights.shape,longitude,latitude)
-            proposals.append({"type":"Feature","properties":props,"geometry":geometry})
-    assert cells_count == np.count_nonzero(parent_grid>=0)
-    assert len(proposals)==size and sum(p["properties"]["population"] for p in proposals)==totals.sum()
+    proposals = []
+    dominant_counts = np.zeros(len(parents),dtype=int)
+    for ac_ids in groups:
+        area = np.isin(segment_grid,tuple(ac_ids))
+        cells = np.argwhere(area)
+        labels, _ = ndimage.label(area,structure=FOUR)
+        label_counts = np.bincount(labels[area])
+        core = np.argwhere(labels==label_counts.argmax())
+        mean = core.mean(axis=0)
+        y,x = core[np.argmin(np.sum((core-mean)**2,axis=1))]
+        portions = np.bincount([parents_by_segment[s] for s in ac_ids],
+                               weights=[population[s-1] for s in ac_ids],minlength=len(parents))
+        portion_ids = sorted(np.flatnonzero(portions),key=lambda i:(-portions[i],i))
+        parent = int(portion_ids[0])
+        dominant_counts[parent] += 1
+        props = {
+            "label":[longitude(x+.5),latitude(y+.5)],
+            "parentId":parent+1,"parent":parents[parent]["properties"]["en"],
+            "parentPortions":[{"id":int(i+1),"population":int(portions[i])} for i in portion_ids],
+            "population":int(portions.sum()),
+            "segments":[{"id":int(s),"en":census_segments[s]["properties"]["en"],
+                         "te":census_segments[s]["properties"]["te"]} for s in sorted(ac_ids)],
+        }
+        proposals.append({"type":"Feature","properties":props,
+                          "geometry":grid_geometry(cells,weights.shape,longitude,latitude)})
+    proposals.sort(key=lambda feature:(feature["properties"]["parentId"],-feature["properties"]["label"][1]))
+    sequence = defaultdict(int)
+    for code,proposal in enumerate(proposals,1):
+        props = proposal["properties"]
+        parent = props["parentId"]
+        attrs = parents[parent-1]["properties"]
+        sequence[parent] += 1
+        suffix = "" if dominant_counts[parent-1]==1 else " "+str(sequence[parent])
+        props.update(id=code,en=attrs["en"]+suffix,te=attrs["te"]+suffix)
+    allocation = [
+        {**f["properties"],"population":int(sum(population[s-1] for s in PC_SEGMENTS[i]))} for i,f in enumerate(parents)
+    ]
+    assert sorted(s for group in groups for s in group)==list(range(1,120))
+    assert len(proposals)==size and sum(f["properties"]["population"] for f in proposals)==totals.sum()
     return {"type":"FeatureCollection","target":target,"allocation":allocation,"features":proposals}
 
 def write_plan(payload, output, variable):
@@ -260,7 +236,7 @@ def write_plan(payload, output, variable):
     print("Seats:",len(deviations),"Population deviations (%):",round(min(deviations),2),round(max(deviations),2))
     if "allocation" in payload:
         for parent in payload["allocation"]:
-            print(parent["id"],parent["en"],parent["population"],parent["seats"])
+            print(parent["id"],parent["en"],parent["population"])
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
