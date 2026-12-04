@@ -13,6 +13,7 @@
   const proposals = G.makeAreas(TG_SCENARIO,"Proposal");
   const parliament = G.makeAreas(TG_PARLIAMENT,"Parliament");
   const mpProposals = G.makeAreas(TG_MP_SCENARIO,"MP proposal");
+  const mpAllocation = new Map(TG_MP_SCENARIO.allocation.map(parent=>[parent.id,parent]));
   const parliamentOn = $("parliament");
   const seatViews = {
     scenario:{areas:proposals,concept:true,title:"179-seat Assembly reference",target:TG_SCENARIO.target},
@@ -50,7 +51,7 @@
   const nameKey = name => (name || "").normalize().toLowerCase();
   const searchIndex = all.map(item=>({
     item, english:nameKey(item.en), telugu:nameKey(item.te),
-    context:nameKey([item.mandal?.en,item.district].filter(Boolean).join(" ")),
+    context:nameKey([item.mandal?.en,item.district,item.parent].filter(Boolean).join(" ")),
     code:item.kind==="Proposal"?"p"+seatNumber(item):item.kind==="MP proposal"?nameKey(seatNumber(item)):
       item.kind==="Parliament"?"ls"+seatNumber(item):String(item.lgd || item.id || "")
   }));
@@ -273,13 +274,17 @@
     $("scenario-controls").hidden=!seatView;
     if (seatView) {
       $("seat-list-open").textContent="Browse "+seatView.areas.length+" seats";
-      $("seat-view-note").textContent=scenario?"Conceptual boundaries. Population estimates use the 2011 grid."
-        :"Lok Sabha seat names and numbers follow the 2024 election reference.";
+      $("seat-view-note").textContent=mode.value==="mp-scenario"
+        ?"Existing Lok Sabha seats receive 1 or more seats based on estimated 2011 population."
+        :scenario?"Conceptual boundaries. Population estimates use the 2011 grid."
+        :"2024 seat reference with estimated 2011 populations and draft seat allocations.";
     }
     const themeKey=$("thematic-key");
     themeKey.hidden=!thematic && !scenario;
     themeKey.replaceChildren();
-    if (scenario) themeKey.textContent=(mode.value==="mp-scenario"?"Conceptual Lok Sabha":"Conceptual Assembly")+" · WorldPop grid estimates · 2011";
+    if (scenario) themeKey.textContent=mode.value==="mp-scenario"
+      ?"Lok Sabha concept · 2011 population by existing seat"
+      :"Conceptual Assembly · WorldPop grid estimates · 2011";
     if (thematic) {
       const title=document.createElement("strong");title.textContent=measures.title;
       const scale=document.createElement("div");scale.className="theme-swatches";
@@ -336,7 +341,18 @@
   }
   function proposalDetail(card,item) {
     const target=seatViews[viewForSeat[item.kind]].target, delta=100*(item.population/target-1);
-    detailValue(card,"Districts in model",item.district);
+    if (item.parentId) {
+      const parent=mpAllocation.get(item.parentId);
+      detailValue(card,"Existing Lok Sabha seat",seatNumber({...parent,kind:"Parliament"})+" · "+parent.en);
+      detailValue(card,"Parent population and allocation",inNumber(parent.population)+" residents · "+parent.seats+" proposed");
+      const segments=document.createElement("details");segments.className="detail-villages";
+      const summary=document.createElement("summary");summary.textContent=item.segments.length+" existing Assembly segments";
+      const list=document.createElement("ul");
+      for (const segment of item.segments) {
+        const li=document.createElement("li");labelContent(li,seatNumber(segment)+" · "+segment.en,segment.te);list.append(li);
+      }
+      segments.append(summary,list);card.append(segments);
+    } else detailValue(card,"Districts in model",item.district);
     detailValue(card,"Estimated 2011 population",inNumber(item.population));
     detailValue(card,"Deviation from "+inNumber(Math.round(target)),(delta>0?"+":"")+delta.toFixed(1)+"%");
     const disclosure=document.createElement("details");disclosure.className="detail-villages";
@@ -394,7 +410,19 @@
     if(item?.te){const tel=document.createElement("div");tel.lang="te";tel.className="detail-te";tel.textContent=item.te;card.append(tel);}
     if (item?.kind==="District") censusDetail(card,item);
     if (item?.kind==="Proposal" || item?.kind==="MP proposal") proposalDetail(card,item);
-    if (item?.kind==="Parliament") detailValue(card,"2024 seat category",item.category);
+    if (item?.kind==="Parliament") {
+      const parent=mpAllocation.get(item.id);
+      detailValue(card,"2024 seat category",item.category);
+      detailValue(card,"Estimated 2011 population",inNumber(parent.population));
+      detailValue(card,"26-seat allocation",String(parent.seats)+" proposed");
+      const detail=document.createElement("div");detail.className="detail-row";
+      const choices=document.createElement("div");choices.className="related-seats";
+      for (const child of mpProposals.filter(p=>p.parentId===item.id)) {
+        const button=document.createElement("button");button.type="button";button.textContent=seatNumber(child);
+        button.onclick=()=>showSelection(child,child.coord,true);choices.append(button);
+      }
+      detail.append(choices);card.append(detail);
+    }
     if (adminLayer) {
       const line=(label,value)=>{
         const el=document.createElement("div");el.className="detail-row";
@@ -576,14 +604,14 @@
     const rows=$("seat-rows");rows.replaceChildren();
     const current=seatViews[mode.value];
     $("seat-list-title").textContent=current.title;
-    $("seat-list-note").textContent=current.concept?"Conceptual seats based on modeled 2011 population.":"2024 election seat numbers and categories.";
+    $("seat-list-note").textContent=current.concept?"Conceptual seats based on modeled 2011 population.":"Existing seats with 2011 population estimates and their allocation in the 26-seat concept.";
     for (const item of current.areas) {
       const number=seatNumber(item);
       if (q && ![number,String(item.id),item.en,item.te,item.district||""].some(value=>nameKey(value).includes(q))) continue;
       const button=document.createElement("button");button.className="seat-ref-row";
       const code=document.createElement("strong");code.textContent=number;
       const label=document.createElement("span");labelContent(label,item.en,item.te);
-      const pop=document.createElement("strong");pop.textContent=current.concept?inNumber(item.population):item.category;
+      const pop=document.createElement("strong");pop.textContent=current.concept?inNumber(item.population):inNumber(mpAllocation.get(item.id).population)+" · "+mpAllocation.get(item.id).seats+" seats";
       button.append(code,label,pop);rows.append(button);
       button.onclick=()=>{seatDialog.close();showSelection(item,item.coord,true);};
     }
