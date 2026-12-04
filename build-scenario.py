@@ -8,7 +8,6 @@ import numpy as np
 from PIL import Image
 from scipy import ndimage
 
-SIZE = 179
 EDGE = ((0, -1), (1, 0), (0, 1), (-1, 0))
 FOUR = ndimage.generate_binary_structure(2, 1)
 ROOT = Path(__file__).resolve().parent / "dist" / "data"
@@ -142,8 +141,14 @@ def outlines(cells):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("worldpop_tif", type=Path)
-    parser.add_argument("--output", type=Path, default=ROOT / "scenario.js")
+    parser.add_argument("--chamber", choices=["assembly","parliament"], default="assembly")
+    parser.add_argument("--output", type=Path)
+
     args = parser.parse_args()
+    parliamentary = args.chamber == "parliament"
+    size = 26 if parliamentary else 179
+    output = args.output or ROOT / ("mp-scenario.js" if parliamentary else "scenario.js")
+    variable = "TG_MP_SCENARIO" if parliamentary else "TG_SCENARIO"
     features = read_js(ROOT / "districts.js")["features"]
     census = read_js(ROOT / "census.js")
     totals = np.array([census[f["properties"]["en"]]["population"] for f in features])
@@ -184,9 +189,13 @@ def main():
     names = [f["properties"]["en"] for f in features]
     combined = [names.index(name) for name in ("Jayashankar Bhupalpally","Mulugu")]
     regions = [[i] for i in range(len(features)) if i not in combined] + [combined]
+    if parliamentary:
+        # Use a statewide region in the lower-seat-count scenario. This permits
+        # connected district crossings to balance population.
+        regions = [list(range(len(features)))]
     regions.sort(key=lambda ids:-max(features[i]["properties"]["label"][1] for i in ids))
     region_totals = np.array([totals[ids].sum() for ids in regions])
-    quotas = largest_remainders(region_totals * SIZE / totals.sum(), SIZE)
+    quotas = largest_remainders(region_totals * size / totals.sum(), size)
     for i,total in enumerate(totals):
         subset = core==i
         weights[subset] *= total / weights[subset].sum()
@@ -199,6 +208,8 @@ def main():
         assert connected(mask), [names[i] for i in ids]
         cells = np.argwhere(mask)
         groups = split(cells,weights[tuple(cells.T)],seats)
+        if parliamentary:
+            groups.sort(key=lambda group:(group.mean(axis=0)[0],group.mean(axis=0)[1]))
         counts = np.array([weights[tuple(p.T)].sum() for p in groups])
         pops = largest_remainders(counts*total/counts.sum(), total)
         for group, population in zip(groups,pops):
@@ -219,13 +230,13 @@ def main():
                 "district":", ".join(names[i] for i in member_ids),"population":int(population),
                 "label":[longitude(x+.5),latitude(y+.5)],
             },"geometry":{"type":"Polygon","coordinates":rings}})
-    assert len(proposals) == SIZE and cells_count == np.count_nonzero(core>=0)
+    assert len(proposals) == size and cells_count == np.count_nonzero(core>=0)
     assert sum(p["properties"]["population"] for p in proposals) == totals.sum()
-    payload = {"target":float(totals.sum()/SIZE),"unassignedCells":int(satellites.sum()),
+    payload = {"target":float(totals.sum()/size),"unassignedCells":int(satellites.sum()),
                "type":"FeatureCollection","features":proposals}
-    args.output.write_text("globalThis.TG_SCENARIO = "+json.dumps(payload,ensure_ascii=False,separators=(",",":"))+";\n",encoding="utf-8")
+    output.write_text(f"globalThis.{variable} = "+json.dumps(payload,ensure_ascii=False,separators=(",",":"))+";\n",encoding="utf-8")
     deviations = [100*(p["properties"]["population"]/payload["target"]-1) for p in proposals]
-    print("Connected seats:",SIZE,"Grid cells:",cells_count,"Isolated grid cells:",payload["unassignedCells"])
+    print("Connected seats:",size,"Grid cells:",cells_count,"Isolated grid cells:",payload["unassignedCells"])
     print("Population deviations:",round(min(deviations),2),round(max(deviations),2))
     print("Seats within 10%:",sum(abs(d)<=10 for d in deviations))
 

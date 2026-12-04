@@ -4,16 +4,28 @@
   const ns = "http://www.w3.org/2000/svg";
   const icon = name => '<svg aria-hidden="true"><use href="#i-'+name+'"/></svg>';
   const G = globalThis.AtlasGeo;
-  if (!G || !globalThis.TG_DISTRICTS || !globalThis.TG_ASSEMBLY || !globalThis.TG_PLACES || !globalThis.AtlasAdmin || !globalThis.TG_CENSUS || !globalThis.TG_SCENARIO) {
+  if (!G || !globalThis.TG_DISTRICTS || !globalThis.TG_ASSEMBLY || !globalThis.TG_PLACES || !globalThis.AtlasAdmin || !globalThis.TG_CENSUS || !globalThis.TG_SCENARIO || !globalThis.TG_PARLIAMENT || !globalThis.TG_MP_SCENARIO) {
     $("map-status").textContent = "Map data could not load. Reload to try again.";
     return;
   }
   const districts = G.makeAreas(TG_DISTRICTS,"District");
   const assembly = G.makeAreas(TG_ASSEMBLY,"Assembly");
   const proposals = G.makeAreas(TG_SCENARIO,"Proposal");
+  const parliament = G.makeAreas(TG_PARLIAMENT,"Parliament");
+  const mpProposals = G.makeAreas(TG_MP_SCENARIO,"MP proposal");
+  const parliamentOn = $("parliament");
+  const seatViews = {
+    scenario:{areas:proposals,concept:true,title:"179-seat Assembly reference",target:TG_SCENARIO.target},
+    parliament:{areas:parliament,concept:false,title:"Existing Lok Sabha reference"},
+    "mp-scenario":{areas:mpProposals,concept:true,title:"26-seat Lok Sabha reference",target:TG_MP_SCENARIO.target}
+  };
+  const viewForSeat = {Proposal:"scenario",Parliament:"parliament","MP proposal":"mp-scenario"};
   const mode = $("map-mode"), metric = $("census-metric");
   const inNumber = value=>value.toLocaleString("en-IN");
-  const seatNumber = item=>String(item.id).padStart(3,"0");
+  const seatNumber = item=>{
+    if (item.kind==="MP proposal") return "MP-"+String(item.id).padStart(2,"0");
+    return String(item.id).padStart(item.kind==="Parliament"?2:3,"0");
+  };
   const radians=Math.PI/180;
   const ringArea = ring => Math.abs(ring.slice(1).reduce((sum,[lon,lat],i)=>{
     const [prevLon,prevLat]=ring[i];
@@ -34,12 +46,13 @@
   };
   const places = TG_PLACES.map(p=>({...p,coord:[p.lon,p.lat]}));
   const admin = globalThis.AtlasAdmin;
-  const all = [...places,...districts,...assembly,...proposals,...admin.mandals.values(),...admin.villages];
+  const all = [...places,...districts,...assembly,...proposals,...parliament,...mpProposals,...admin.mandals.values(),...admin.villages];
   const nameKey = name => (name || "").normalize().toLowerCase();
   const searchIndex = all.map(item=>({
     item, english:nameKey(item.en), telugu:nameKey(item.te),
     context:nameKey([item.mandal?.en,item.district].filter(Boolean).join(" ")),
-    code:item.kind==="Proposal"?"p"+seatNumber(item):String(item.lgd || item.id || "")
+    code:item.kind==="Proposal"?"p"+seatNumber(item):item.kind==="MP proposal"?nameKey(seatNumber(item)):
+      item.kind==="Parliament"?"ls"+seatNumber(item):String(item.lgd || item.id || "")
   }));
   const mandalOn = $("mandal"), villageOn = $("village");
   const adminStyles = {
@@ -99,6 +112,13 @@
     const shades=["#dcd0e4","#d4e3bc","#f0d8b3","#c4dce4","#edd4d0","#d7e1d6","#eee4ba"];
     pathNode("proposals",item.geometry,{fill:shades[item.index%shades.length],stroke:"#655569","stroke-width":.95},0);
   });
+  const parliamentPaths = parliament.map(item=>pathNode("parliament-areas",item.geometry,{
+    fill:["#d1dee9","#dbe8d1","#e8e0cd","#ddd5e8"][item.index%4],stroke:"#254876","stroke-width":1.35
+  },0));
+  for (const item of mpProposals) pathNode("mp-proposals",item.geometry,{
+    fill:["#cce8e3","#e5e4bf","#cadbe8","#dce5c9","#dfd6e8"][item.index%5],
+    stroke:"#28585d","stroke-width":1.15
+  },0);
   function screen(coord) {
     const [x,y]=G.project(coord),s=base*zoom;
     return [(x-center[0])*s+width/2,(y-center[1])*s+height/2];
@@ -180,7 +200,7 @@
     $("zoom-out").disabled=zoom<=.72;
     $("zoom-in").disabled=zoom>=128;
   }
-  const names = item=>["Assembly","Proposal"].includes(item.kind)?seatNumber(item)+" · "+item.en:item.en;
+  const names = item=>(item.kind==="Assembly" || viewForSeat[item.kind])?seatNumber(item)+" · "+item.en:item.en;
   function labelContent(parent,en,te){
     parent.append(document.createTextNode(en));
     if (!te) return;
@@ -209,9 +229,14 @@
       if(item.kind)labelHits.push({r,item});
     }
     if(selection?.item && selection.coord && !selection.item.geometry)put(selection.item,"map-label point selected",14,true);
-    if (mode.value==="scenario") {
-      if (selection?.item?.kind==="Proposal") put(selection.item,"map-label proposal",12,false,true);
-      for (const item of proposals) if (item!==selection?.item) put(item,"map-label proposal",11,false,true);
+    const seatView=seatViews[mode.value];
+    if (seatView?.concept) {
+      const className=mode.value==="mp-scenario"?"map-label proposal mp-proposal":"map-label proposal";
+      if (seatView.areas.includes(selection?.item)) put(selection.item,className,12,false,true);
+      for (const item of seatView.areas) if (item!==selection?.item) put(item,className,11,false,true);
+    }
+    if (mode.value==="parliament" || parliamentOn.checked) {
+      for (const item of parliament) put(item,"map-label area parliament-label",12);
     }
     const pointLabels=places.filter(p=>p!==selection?.item && (p.rank===1||zoom>=[0,0,1.65,3,6][p.rank]));
     const capitals=pointLabels.filter(p=>p.en==="Hyderabad");
@@ -225,22 +250,36 @@
       for(const a of assembly) put(a,"map-label area seat",12);
     }
     for(const p of pointLabels.filter(p=>p.en!=="Hyderabad"))put(p,"map-label point",13,true);
-    if(districtOn.checked && mode.value!=="scenario")for(const d of districts)put(d,"map-label area",12);
+    if(districtOn.checked && !seatView)for(const d of districts)put(d,"map-label area",12);
     if(assemblyOn.checked && zoom<1.6)for(const a of assembly)put(a,"map-label area seat",12);
     for(const s of neighbors)put(s,"state-label",15);
     $("labels").replaceChildren(frag);
   }
   function applyLayers(){
     const thematic = mode.value==="census";
-    const scenario = mode.value==="scenario";
+    const seatView = seatViews[mode.value];
+    const scenario = seatView?.concept;
+    const parliamentView = mode.value==="parliament";
+    const showParliament = parliamentView || parliamentOn.checked;
     const measures = censusMeasures[metric.value];
-    $("proposals").style.display=scenario?"":"none";
+    $("proposals").style.display=mode.value==="scenario"?"":"none";
+    $("mp-proposals").style.display=mode.value==="mp-scenario"?"":"none";
+    $("parliament-areas").style.display=showParliament?"":"none";
+    for (const path of parliamentPaths) {
+      path.setAttribute("fill-opacity",parliamentView?.83:0);
+      path.setAttribute("stroke-dasharray",parliamentView?"none":"6 3");
+    }
     $("census-controls").hidden=!thematic;
-    $("scenario-controls").hidden=!scenario;
+    $("scenario-controls").hidden=!seatView;
+    if (seatView) {
+      $("seat-list-open").textContent="Browse "+seatView.areas.length+" seats";
+      $("seat-view-note").textContent=scenario?"Conceptual boundaries. Population estimates use the 2011 grid."
+        :"Lok Sabha seat names and numbers follow the 2024 election reference.";
+    }
     const themeKey=$("thematic-key");
     themeKey.hidden=!thematic && !scenario;
     themeKey.replaceChildren();
-    if (scenario) themeKey.textContent="Conceptual seats · WorldPop grid estimates · 2011";
+    if (scenario) themeKey.textContent=(mode.value==="mp-scenario"?"Conceptual Lok Sabha":"Conceptual Assembly")+" · WorldPop grid estimates · 2011";
     if (thematic) {
       const title=document.createElement("strong");title.textContent=measures.title;
       const scale=document.createElement("div");scale.className="theme-swatches";
@@ -268,10 +307,10 @@
     for(const a of assembly){
       const p=nodes.get(a).p;
       p.setAttribute("fill",palette[(a.id*3)%palette.length]);
-      p.setAttribute("fill-opacity",districtOn.checked||thematic||scenario?0:.75);
-      p.setAttribute("stroke-dasharray",districtOn.checked||thematic||scenario?"3 2":"none");
+      p.setAttribute("fill-opacity",districtOn.checked||thematic||seatView?0:.75);
+      p.setAttribute("stroke-dasharray",districtOn.checked||thematic||seatView?"3 2":"none");
     }
-    $("key-dist").hidden=!districtOn.checked;$("key-ac").hidden=!assemblyOn.checked;
+    $("key-dist").hidden=!districtOn.checked;$("key-ac").hidden=!assemblyOn.checked;$("key-pc").hidden=!showParliament;
     $("key-mandal").hidden=!mandalOn.checked;$("key-village").hidden=!villageOn.checked;
     schedule();
   }
@@ -296,7 +335,7 @@
     detailValue(card,"Literacy rate",census.literacy.toFixed(2)+"%");
   }
   function proposalDetail(card,item) {
-    const target=TG_SCENARIO.target, delta=100*(item.population/target-1);
+    const target=seatViews[viewForSeat[item.kind]].target, delta=100*(item.population/target-1);
     detailValue(card,"Districts in model",item.district);
     detailValue(card,"Estimated 2011 population",inNumber(item.population));
     detailValue(card,"Deviation from "+inNumber(Math.round(target)),(delta>0?"+":"")+delta.toFixed(1)+"%");
@@ -323,8 +362,10 @@
     closeDetail();
     selection={item,coord};
     const adminLayer=item && adminStyles[item.kind];
-    if (item?.kind==="Proposal" && mode.value!=="scenario") {
-      mode.value="scenario";
+    const seatMode=viewForSeat[item?.kind];
+    // In a comparison view, opening an existing Lok Sabha seat keeps both layers visible.
+    if (seatMode && mode.value!==seatMode && !(item.kind==="Parliament" && parliamentOn.checked && !focus)) {
+      mode.value=seatMode;
       applyLayers();
     }
     if (adminLayer && item.geometry) {
@@ -346,12 +387,14 @@
     if (focus && window.matchMedia("(max-width:640px)").matches) $("map").scrollIntoView({block:"start"});
     const card=$("detail");card.replaceChildren();
     const close=document.createElement("button");close.type="button";close.className="detail-close";close.setAttribute("aria-label","Close selection");close.innerHTML=icon("close");close.onclick=closeDetail;
-    const type=document.createElement("div");type.className="detail-kind";type.textContent=item?.kind==="Proposal"?"Conceptual seat":item?.kind==="Assembly"?"Assembly constituency":item?.kind||"Map point";
+    const type=document.createElement("div");type.className="detail-kind";type.textContent=item?.kind==="Proposal"?"Conceptual seat":item?.kind==="MP proposal"?"Conceptual Lok Sabha seat":
+      item?.kind==="Parliament"?"Existing Lok Sabha constituency":item?.kind==="Assembly"?"Assembly constituency":item?.kind||"Map point";
     const name=document.createElement("div");name.className="detail-name";name.textContent=item?names(item):coord[1].toFixed(4)+"° N, "+coord[0].toFixed(4)+"° E";
     card.append(close,type,name);
     if(item?.te){const tel=document.createElement("div");tel.lang="te";tel.className="detail-te";tel.textContent=item.te;card.append(tel);}
     if (item?.kind==="District") censusDetail(card,item);
-    if (item?.kind==="Proposal") proposalDetail(card,item);
+    if (item?.kind==="Proposal" || item?.kind==="MP proposal") proposalDetail(card,item);
+    if (item?.kind==="Parliament") detailValue(card,"2024 seat category",item.category);
     if (adminLayer) {
       const line=(label,value)=>{
         const el=document.createElement("div");el.className="detail-row";
@@ -374,9 +417,14 @@
         return anchor && distance(anchor.coord,coord)<.0005;
       });
       card.append(row("District",district));
-      if (mode.value==="scenario") {
-        const proposal=proposals.find(item=>G.contains(item,coord));
+      const seatView=seatViews[mode.value];
+      if (seatView?.concept) {
+        const proposal=seatView.areas.find(item=>G.contains(item,coord));
         card.append(row("Conceptual seat",proposal,"Outside modeled grid"));
+      }
+      if (mode.value==="parliament" || mode.value==="mp-scenario" || parliamentOn.checked) {
+        const seat=parliament.find(item=>G.contains(item,coord));
+        card.append(row("Existing Lok Sabha seat",seat));
       }
       if (mode.value==="census" && district) censusDetail(card,district);
       if (mandalOn.checked) {
@@ -457,8 +505,8 @@
     const hit=labelHits.find(({r})=>x>=r[0]&&x<=r[2]&&y>=r[1]&&y<=r[3]);
     if(hit){showSelection(hit.item,hit.item.coord);return;}
     const coord=G.unproject(world(x,y));
-    if (mode.value==="scenario" || mode.value==="census") {
-      const themeAreas=mode.value==="scenario"?proposals:districts;
+    const themeAreas=seatViews[mode.value]?.areas || (mode.value==="census"?districts:null);
+    if (themeAreas) {
       const selected=themeAreas.find(item=>G.contains(item,coord));
       if (selected) {showSelection(selected,coord);return;}
     }
@@ -512,7 +560,7 @@
     e.preventDefault();clampCenter();schedule();
   };
   $("zoom-in").onclick=()=>zoomAt(zoom*1.6);$("zoom-out").onclick=()=>zoomAt(zoom/1.6);$("fit").onclick=fit;
-  districtOn.onchange=assemblyOn.onchange=mandalOn.onchange=villageOn.onchange=()=>{closeDetail();applyLayers();};
+  districtOn.onchange=assemblyOn.onchange=parliamentOn.onchange=mandalOn.onchange=villageOn.onchange=()=>{closeDetail();applyLayers();};
   $("district-count").textContent=districts.length;$("assembly-count").textContent=assembly.length;
   const mappedMandals=Object.keys(TG_ADMIN.mandalShapes).length;
   const mappedVillages=Object.keys(TG_ADMIN.villageShapes).length;
@@ -526,13 +574,16 @@
   function renderSeatList() {
     const q=nameKey(seatFilter.value.trim());
     const rows=$("seat-rows");rows.replaceChildren();
-    for (const item of proposals) {
+    const current=seatViews[mode.value];
+    $("seat-list-title").textContent=current.title;
+    $("seat-list-note").textContent=current.concept?"Conceptual seats based on modeled 2011 population.":"2024 election seat numbers and categories.";
+    for (const item of current.areas) {
       const number=seatNumber(item);
-      if (q && ![number,String(item.id),item.en,item.te,item.district].some(value=>nameKey(value).includes(q))) continue;
+      if (q && ![number,String(item.id),item.en,item.te,item.district||""].some(value=>nameKey(value).includes(q))) continue;
       const button=document.createElement("button");button.className="seat-ref-row";
       const code=document.createElement("strong");code.textContent=number;
       const label=document.createElement("span");labelContent(label,item.en,item.te);
-      const pop=document.createElement("strong");pop.textContent=inNumber(item.population);
+      const pop=document.createElement("strong");pop.textContent=current.concept?inNumber(item.population):item.category;
       button.append(code,label,pop);rows.append(button);
       button.onclick=()=>{seatDialog.close();showSelection(item,item.coord,true);};
     }

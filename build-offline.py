@@ -30,7 +30,7 @@ def collect(match):
     return ""
 page = re.sub(r'<script defer src="([^"]+)"></script>', collect, page)
 page = page.replace(' <a href="sources-admin.html">Administrative layer sources</a>', "")
-page = page.replace(' <a href="sources-census.html">Census sources and scenario method</a>', "")
+page = page.replace(' <a href="sources-census.html">Census and election map sources</a>', "")
 page = page.replace('<a href="sources.html" target="_blank" rel="noopener">Full credits and geographic sources</a> · ', '')
 credits = '<details><summary>Full credits and geographic sources</summary>' + content("sources-census.html") + content("sources-admin.html") + content("sources.html") + "</details>"
 page = page.replace('</p></div></dialog>', '</p>'+credits+'</div></dialog>')
