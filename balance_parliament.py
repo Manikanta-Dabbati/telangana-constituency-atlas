@@ -7,16 +7,16 @@ from scipy import ndimage, optimize, sparse
 FOUR = ndimage.generate_binary_structure(2, 1)
 
 
-def adjacency(grid):
+def adjacency(grid, seat_count=119):
     # Use each segment's mainland for adjacency. Existing detached fragments
     # remain assigned to their original segment, but cannot connect two seats.
     main = grid.copy()
-    for seat in range(1,120):
+    for seat in range(1,seat_count+1):
         labels, count = ndimage.label(grid==seat,structure=FOUR)
         if count > 1:
             largest = np.bincount(labels.ravel())[1:].argmax()+1
             main[(labels>0)&(labels!=largest)] = 0
-    graph = {seat:set() for seat in range(1,120)}
+    graph = {seat:set() for seat in range(1,seat_count+1)}
     edges = Counter()
     for a,b in ((main[:-1,:],main[1:,:]),(main[:,:-1],main[:,1:])):
         border = (a!=b)&(a>0)&(b>0)

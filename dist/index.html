@@ -13,9 +13,13 @@
   <script defer src="data/context.js"></script>
   <script defer src="data/admin.js"></script>
   <script defer src="data/census.js"></script>
+  <script defer src="data/district-demography.js"></script>
   <script defer src="data/scenario.js"></script>
   <script defer src="data/parliament.js"></script>
   <script defer src="data/mp-scenario.js"></script>
+  <script defer src="data/mp-grouped.js"></script>
+  <script defer src="data/ghmc-wards.js"></script>
+  <script defer src="data/village-pins.js"></script>
   <script defer src="geo.js"></script>
   <script defer src="admin.js"></script>
   <script defer src="app.js"></script>
@@ -36,62 +40,113 @@
 <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
 <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
 <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></symbol>
+<symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></symbol>
+<symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/></symbol>
+<symbol id="i-locate" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2" fill="currentColor" stroke="none"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/></symbol>
 </defs></svg>
 <header>
-  <div class="brand"><span class="brand-mark"><svg><use href="#i-atlas"/></svg></span><div><strong>Telangana Atlas</strong><span lang="te">తెలంగాణ అట్లాస్</span></div></div>
-  <button id="sources-open" class="source-button"><svg><use href="#i-book"/></svg> Map sources</button>
+  <div class="brand">
+    <button id="sidebar-toggle" class="icon-btn" type="button" aria-label="Toggle explorer panel" aria-expanded="true" title="Toggle sidebar ([)"><svg><use href="#i-panel"/></svg></button>
+    <span class="brand-mark"><svg><use href="#i-atlas"/></svg></span>
+    <div><strong>Telangana Atlas</strong><span lang="te">తెలంగాణ అట్లాస్</span></div>
+  </div>
+  <div class="header-actions">
+    <span class="header-badge" title="33 Districts · 119 MLAs · 17 MPs · 617 Mandals">33 Districts · 119 MLAs · 17 MPs</span>
+    <button id="sources-open" class="source-button" type="button"><svg><use href="#i-book"/></svg> Map sources</button>
+  </div>
 </header>
-<main>
-  <aside class="sidebar" aria-label="Map explorer">
+<main id="workspace">
+  <aside class="sidebar" id="sidebar" aria-label="Map explorer">
     <div class="side-heading"><h1>Map explorer</h1><div lang="te" class="subtitle">తెలంగాణ పట పరిశీలన</div></div>
+    <div class="search-box">
+      <label class="search-field"><svg><use href="#i-search"/></svg><input id="search" type="search" autocomplete="off" placeholder="Search places, villages, seats…" aria-label="Search places or boundaries in English or Telugu"><button id="search-clear" type="button" class="search-clear" aria-label="Clear search" hidden><svg><use href="#i-close"/></svg></button><kbd>/</kbd></label>
+      <div id="results" hidden></div>
+    </div>
     <div class="view-mode">
-      <label for="map-mode">Map view</label>
-      <select id="map-mode">
+      <div class="section-head"><label for="map-mode">Map view</label><span class="mode-tag" id="mode-tag">Official</span></div>
+      <select id="map-mode" class="sr-only">
         <option value="atlas">Boundaries</option>
         <option value="census">2011 Census</option>
-        <option value="scenario">179-seat Assembly concept</option>
-        <option value="parliament">Existing 17 Lok Sabha seats</option>
-        <option value="mp-scenario">26-seat Lok Sabha concept</option>
+        <option value="scenario">179-seat MLA proposal</option>
+        <option value="parliament">Current 17 MP constituencies</option>
+        <option value="mp-scenario">26-seat MP proposal (119 MLAs)</option>
+        <option value="mp-grouped">26-seat MP proposal (179 MLAs)</option>
       </select>
+      <div class="mode-pills" id="mode-pills" role="group" aria-label="Map view">
+        <button type="button" class="mode-pill active" data-mode="atlas"><strong>Boundaries</strong><span>Districts &amp; layers</span></button>
+        <button type="button" class="mode-pill" data-mode="census"><strong>2011 Census</strong><span>District metrics</span></button>
+        <button type="button" class="mode-pill" data-mode="parliament"><strong>17 MP Seats</strong><span>Current (2024)</span></button>
+        <button type="button" class="mode-pill" data-mode="scenario"><strong>179 MLA Plan</strong><span>Proposed model</span></button>
+        <button type="button" class="mode-pill" data-mode="mp-scenario"><strong>26 MPs (119)</strong><span>From existing MLAs</span></button>
+        <button type="button" class="mode-pill" data-mode="mp-grouped"><strong>26 MPs (179)</strong><span>From 179 MLAs</span></button>
+      </div>
       <div id="census-controls" hidden>
         <label for="census-metric">District measure</label>
-        <select id="census-metric"><option value="population">Population</option><option value="density">Population density</option><option value="literacy">Literacy rate</option><option value="urban">Urban share</option></select>
+        <select id="census-metric" class="sr-only"><option value="population">Population</option><option value="density">Population density</option><option value="literacy">Literacy rate</option><option value="urban">Urban share</option><option value="sc">SC share</option><option value="st">ST share</option><option value="sexRatio">Sex ratio</option></select>
+        <div class="seg-pills multi" id="metric-pills" role="group" aria-label="District measure">
+          <button type="button" class="seg-pill active" data-metric="population">Population</button>
+          <button type="button" class="seg-pill" data-metric="density">Density</button>
+          <button type="button" class="seg-pill" data-metric="literacy">Literacy</button>
+          <button type="button" class="seg-pill" data-metric="urban">Urban %</button>
+          <button type="button" class="seg-pill" data-metric="sc">SC %</button>
+          <button type="button" class="seg-pill" data-metric="st">ST %</button>
+          <button type="button" class="seg-pill" data-metric="sexRatio">Sex ratio</button>
+        </div>
       </div>
-      <div id="scenario-controls" hidden><p id="seat-view-note" class="coverage"></p><button id="seat-list-open" class="source-button">Browse seats</button></div>
-    </div>
-    <div class="search-box">
-      <label class="search-field"><svg><use href="#i-search"/></svg><input id="search" type="search" autocomplete="off" placeholder="Search places or boundaries" aria-label="Search places or boundaries in English or Telugu"><kbd>/</kbd></label>
-      <div id="results" hidden></div>
+      <div id="scenario-controls" hidden>
+        <p id="seat-view-note" class="coverage"></p>
+        <div class="scenario-actions">
+          <button id="seat-list-open" class="source-button" type="button">Browse seats</button>
+          <div id="color-toggle" class="seg-pills compact" role="group" aria-label="Seat shading" hidden>
+            <button type="button" class="seg-pill active" data-shading="region">Regions</button>
+            <button type="button" class="seg-pill" data-shading="deviation">Pop. Δ%</button>
+          </div>
+        </div>
+      </div>
     </div>
     <section class="layers"><h2><svg><use href="#i-layers"/></svg>Boundary layers</h2>
       <label class="layer-row"><span class="swatch district"></span><span class="layer-name">Districts <small lang="te">జిల్లాలు</small></span><span id="district-count" class="count"></span><input id="district" type="checkbox" checked><span class="switch"></span></label>
       <label class="layer-row"><span class="swatch assembly"></span><span class="layer-name">MLA constituencies <small lang="te">శాసనసభ నియోజకవర్గాలు</small></span><span id="assembly-count" class="count"></span><input id="assembly" type="checkbox"><span class="switch"></span></label>
-      <label class="layer-row"><span class="swatch parliament"></span><span class="layer-name">Existing Lok Sabha <small lang="te">లోక్‌సభ నియోజకవర్గాలు</small></span><span class="count">17</span><input id="parliament" type="checkbox"><span class="switch"></span></label>
-      <label class="layer-row"><span class="swatch mandal"></span><span class="layer-name">Mandals <small lang="te">మండలాలు</small></span><span id="mandal-count" class="count"></span><input id="mandal" type="checkbox"><span class="switch"></span></label>
-      <label class="layer-row"><span class="swatch village"></span><span class="layer-name">Revenue villages <small lang="te">రెవెన్యూ గ్రామాలు</small></span><span id="village-count" class="count"></span><input id="village" type="checkbox"><span class="switch"></span></label>
+      <label class="layer-row"><span class="swatch parliament"></span><span class="layer-name">MP constituencies <small lang="te">లోక్‌సభ నియోజకవర్గాలు</small></span><span class="count">17</span><input id="parliament" type="checkbox"><span class="switch"></span></label>
+      <label class="layer-row"><span class="swatch mandal"></span><span class="layer-name">Mandals <small lang="te">మండలాలు</small></span><span id="mandal-hint" class="zoom-badge" hidden>Zoom ≥2.2×</span><span id="mandal-count" class="count"></span><input id="mandal" type="checkbox"><span class="switch"></span></label>
+      <label class="layer-row"><span class="swatch village"></span><span class="layer-name">Revenue villages <small lang="te">రెవెన్యూ గ్రామాలు</small></span><span id="village-hint" class="zoom-badge" hidden>Zoom ≥8×</span><span id="village-count" class="count"></span><input id="village" type="checkbox"><span class="switch"></span></label>
+      <label class="layer-row"><span class="swatch ward"></span><span class="layer-name">GHMC wards <small lang="te">జీహెచ్‌ఎంసీ వార్డులు</small></span><span id="ward-count" class="count">145</span><input id="ward" type="checkbox"><span class="switch"></span></label>
+      <label class="layer-row"><span class="swatch osm"></span><span class="layer-name">OSM roads, tanks &amp; POIs <small lang="te">రోడ్లు, చెరువులు &amp; వివరాలు</small></span><span id="osm-hint" class="zoom-badge" hidden>Zoom ≥9.5×</span><span class="count">Live</span><input id="osm" type="checkbox"><span class="switch"></span></label>
       <p id="coverage" class="coverage"></p>
     </section>
     <section class="popular"><h2><svg><use href="#i-pin"/></svg>Popular places</h2><div id="popular"></div></section>
-    <div class="side-foot"><svg><use href="#i-globe"/></svg>English <span>·</span> <span lang="te">తెలుగు</span></div>
+    <div class="side-foot"><svg><use href="#i-globe"/></svg>English <span>·</span> <span lang="te">తెలుగు</span><span class="foot-hint">Press <kbd>/</kbd> to search</span></div>
   </aside>
   <section class="map" id="map" aria-label="Telangana interactive map">
     <div class="map-view" id="view" tabindex="0" aria-label="Map. Use arrow keys to pan, plus and minus to zoom, and Home for the state view.">
-      <svg id="art" aria-hidden="true"><g id="geo"><g id="land"></g><g id="water"></g><g id="proposals"></g><g id="mp-proposals"></g><g id="parliament-areas"></g><g id="seats"></g><g id="villages"></g><g id="mandals"></g><g id="edges"></g><g id="highlight"></g></g></svg>
+      <svg id="art" aria-hidden="true"><defs><clipPath id="isolate-clip"></clipPath></defs><g id="geo"><g id="geo-clipped"><g id="land"></g><g id="water"></g><g id="osm-water"></g><g id="proposals"></g><g id="mp-proposals"></g><g id="parliament-areas"></g><g id="seats"></g><g id="villages"></g><g id="mandals"></g><g id="wards"></g><g id="osm-roads"></g><g id="edges"></g></g><g id="isolate-border"></g><g id="hover-outline"></g><g id="highlight"></g><g id="osm-pois"></g><g id="live-accuracy"></g></g></svg>
       <div id="labels" aria-hidden="true"></div>
+      <div id="live-pin" class="live-pin" aria-hidden="true" hidden><span></span></div>
     </div>
-    <div class="crumb"><svg><use href="#i-globe"/></svg>India<span>/</span><b>Telangana</b></div>
+    <div id="map-tooltip" class="map-tooltip" hidden role="tooltip"></div>
+    <div class="crumb"><svg><use href="#i-globe"/></svg>India<span>/</span><b>Telangana</b><span class="crumb-sep">·</span><span id="crumb-mode" class="crumb-mode">Boundaries</span></div>
+    <div id="isolate-bar" class="isolate-bar" hidden><span id="isolate-label"></span><button id="isolate-exit" type="button" class="status-action">Exit isolated view</button></div>
     <div class="north" aria-label="North is up"><b>N</b><svg viewBox="0 0 32 38"><path fill="#354441" d="M16 2 25 31 16 25z"/><path fill="#fafbf4" stroke="#354441" stroke-width="1.3" d="M16 2 7 31l9-6z"/></svg></div>
     <div id="detail" hidden aria-live="polite"></div>
-    <div class="map-tools"><div class="zoom"><button id="zoom-in" aria-label="Zoom in" title="Zoom in"><svg><use href="#i-plus"/></svg></button><button id="zoom-out" aria-label="Zoom out" title="Zoom out"><svg><use href="#i-minus"/></svg></button></div><button id="fit" aria-label="Fit Telangana to map" title="State view"><svg><use href="#i-fit"/></svg></button></div>
-    <div class="legend"><b>Map key</b><span id="key-dist"><i class="line-dist"></i>District</span><span id="key-ac" hidden><i class="line-ac"></i>Assembly</span><span id="key-pc" hidden><i class="line-pc"></i>Lok Sabha</span><span id="key-mandal" hidden><i class="line-mandal"></i>Mandal</span><span id="key-village" hidden><i class="line-village"></i>Village</span><span><i class="point-key"></i>Place</span></div>
+    <div class="map-tools">
+      <div class="zoom"><button id="zoom-in" type="button" aria-label="Zoom in" title="Zoom in (+)"><svg><use href="#i-plus"/></svg></button><button id="zoom-out" type="button" aria-label="Zoom out" title="Zoom out (-)"><svg><use href="#i-minus"/></svg></button></div>
+      <button id="locate" type="button" aria-label="Locate my live location" aria-pressed="false" title="My live location"><svg><use href="#i-locate"/></svg></button>
+      <button id="fit" type="button" aria-label="Fit Telangana to map" title="State view (Home)"><svg><use href="#i-fit"/></svg></button>
+      <div class="zoom-readout" id="zoom-readout" title="Current zoom factor">1.0×</div>
+    </div>
+    <div class="legend"><b>Map key</b><span id="key-dist"><i class="line-dist"></i>District</span><span id="key-ac" hidden><i class="line-ac"></i>MLA seat</span><span id="key-pc" hidden><i class="line-pc"></i>MP seat</span><span id="key-mandal" hidden><i class="line-mandal"></i>Mandal</span><span id="key-village" hidden><i class="line-village"></i>Village</span><span id="key-ward" hidden><i class="line-ward"></i>GHMC ward</span><span id="key-osm" hidden><i class="line-osm"></i>OSM road &amp; tank</span><span><i class="point-key"></i>Place</span></div>
     <div class="scale"><span id="scale-text"></span><i id="scale-bar"></i></div>
     <div id="thematic-key" hidden></div><div id="map-status" role="status"></div>
   </section>
 </main>
 <dialog id="sources"><div class="modal-head"><h2>Map sources</h2><button id="sources-close" aria-label="Close map sources"><svg><use href="#i-close"/></svg></button></div><div id="source-body"><p><strong>33 district boundaries</strong><br>Survey of India geometry, processed by Vivek Gupta. English and Telugu names are paired throughout the atlas.</p><p><strong>119 Assembly constituencies</strong><br>Community geometry from India Electoral Boundaries contributors (Whistling Citizen), adapted under CC BY-SA 4.0. Seat numbers follow the Election Commission’s 2023 Telangana list. Some lines are approximate, especially around Hanumakonda.</p><p><strong>Mandals and revenue villages</strong><br>Search uses the September 2026 Local Government Directory snapshot. Boundary coverage and Telugu name provenance are shown in the atlas. <a href="sources-admin.html">Administrative layer sources</a></p><p><strong>Census and election maps</strong><br>Published district figures, existing election boundaries and modeled constituency estimates. <a href="sources-census.html">Census and election map sources</a></p><p><strong>Places and waterways</strong><br>The 70 place markers use specific reference points. A city can span several seats. Rivers, the reservoir and neighboring state lines come from Natural Earth.</p><p><a href="sources.html" target="_blank" rel="noopener">Full credits and geographic sources</a> · <a href="https://ceotelangana.nic.in/" target="_blank" rel="noopener">Chief Electoral Officer, Telangana</a></p></div></dialog>
-<dialog id="seat-list"><div class="modal-head"><h2 id="seat-list-title">Seat reference</h2><button id="seat-list-close" aria-label="Close seat reference"><svg><use href="#i-close"/></svg></button></div>
+<dialog id="seat-list"><div class="modal-head"><h2 id="seat-list-title">Seat directory</h2><button id="seat-list-close" aria-label="Close seat directory"><svg><use href="#i-close"/></svg></button></div>
 <p id="seat-list-note"></p>
-<label for="seat-filter">Find a number or district</label><input id="seat-filter" type="search" autocomplete="off" placeholder="001 or Hyderabad">
+<div class="seat-toolbar">
+  <div class="seat-filter-wrap"><label for="seat-filter">Find a number or district</label><input id="seat-filter" type="search" autocomplete="off" placeholder="001 or Hyderabad"></div>
+  <div class="seat-sort-wrap"><label for="seat-sort">Sort by</label><select id="seat-sort"><option value="id">Seat #</option><option value="pop-desc">Population ↓</option><option value="pop-asc">Population ↑</option><option value="dev">Deviation</option></select></div>
+</div>
+<div id="seat-summary" class="seat-summary"></div>
 <div id="seat-rows"></div></dialog>
 <noscript>Enable JavaScript to explore the interactive map.</noscript>
 </body></html>
